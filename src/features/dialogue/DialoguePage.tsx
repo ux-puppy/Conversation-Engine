@@ -1,36 +1,44 @@
 import { useMemo, useState } from 'react'
+import { mergeDialoguePopulation } from '../../dialogue/populateBranches'
+import { createVariantTemplate } from '../../dialogue/populateBranches'
 import { RuleBuilder } from '../../components/RuleBuilder'
+import { DialogueBranchView } from './DialogueBranchView'
 import { SegmentedControl } from '../../components/ui/segmented-control'
 import {
   CollectionView,
   type CollectionFilterGroup,
 } from '../../components/CollectionView'
 import { DependencyDialog } from '../../components/DependencyDialog'
-import { Label, TextArea } from '../../components/ui/Input'
+import { Input, Label, TextArea } from '../../components/ui/Input'
 import { InspectorSelect } from '../../components/ui/inspector-select'
 import { SwitchRow } from '../../components/ui/switch-row'
 import { renderDialogue } from '../../dialogue/select'
 import { conditionIsEmpty } from '../../lib/conditionTree'
 import { useDeleteWithDeps } from '../../hooks/useDeleteWithDeps'
 import { newId } from '../../schema/ids'
-import type {
-  ActionDefinition,
-  DialogueTemplate,
-  OutcomeTier,
-  Project,
+import {
+  DialogueTemplateSchema,
+  type ActionDefinition,
+  type DialogueTemplate,
+  type OutcomeTier,
+  type Project,
 } from '../../schema/entities'
+import { Button } from '../../components/ui/Button'
 import { PageLayout, PageScroll } from '../../components/PageLayout'
 import { useProjectStore } from '../../store/projectStore'
 
 export function DialoguePage() {
   const project = useProjectStore((s) => s.project)
+  const setProject = useProjectStore((s) => s.setProject)
   const addItem = useProjectStore((s) => s.addItem)
   const updateItem = useProjectStore((s) => s.updateItem)
   const duplicateItem = useProjectStore((s) => s.duplicateItem)
   const reorderItems = useProjectStore((s) => s.reorderItems)
   const del = useDeleteWithDeps('dialogueTemplates')
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [pageView, setPageView] = useState<'list' | 'coverage'>('list')
+  const [pageView, setPageView] = useState<'branches' | 'list' | 'coverage'>(
+    'branches',
+  )
   const [coverageFilter, setCoverageFilter] = useState<{
     role: 'perform' | 'respond'
     actionId?: string
@@ -77,7 +85,7 @@ export function DialoguePage() {
       outcomeTier: d.outcomeTier,
       actionId: d.actionId,
       respondsToActionId: d.respondsToActionId,
-      isFallback: d.isFallback,
+      isFallback: d.isFallback ?? false,
       fullText: d.text,
     }
     })
@@ -137,7 +145,8 @@ export function DialoguePage() {
         ],
         match: (item, v) => {
           if (!v) return true
-          return v === 'yes' ? item.isFallback : !item.isFallback
+          const fb = item.isFallback ?? false
+          return v === 'yes' ? fb : !fb
         },
       },
     ]
@@ -220,21 +229,99 @@ export function DialoguePage() {
   return (
     <PageLayout>
       <nav className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Dialogue Library</h2>
-        <SegmentedControl
-          options={[
-            { value: 'list', label: 'List' },
-            { value: 'coverage', label: 'Coverage' },
-          ]}
-          value={pageView}
-          onChange={(v) => {
-            setPageView(v as 'list' | 'coverage')
-            setCoverageFilter(null)
-          }}
-          compact
-        />
+        <div>
+          <h2 className="text-lg font-semibold">Dialogue Library</h2>
+          <p className="text-xs text-foreground/50">
+            Branching lines: outcome tier, reaction, and conditions pick variants at runtime.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (!project) return
+              const next = mergeDialoguePopulation(project, {
+                gaps: true,
+                reactions: false,
+              })
+              setProject(next)
+            }}
+          >
+            Fill coverage gaps
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              if (!project) return
+              const next = mergeDialoguePopulation(project, {
+                gaps: true,
+                reactions: true,
+                deep: true,
+              })
+              setProject(next)
+            }}
+          >
+            Populate deep branches
+          </Button>
+          <SegmentedControl
+            options={[
+              { value: 'branches', label: 'Branches' },
+              { value: 'list', label: 'List' },
+              { value: 'coverage', label: 'Coverage' },
+            ]}
+            value={pageView}
+            onChange={(v) => {
+              setPageView(v as 'branches' | 'list' | 'coverage')
+              setCoverageFilter(null)
+            }}
+            compact
+          />
+        </div>
       </nav>
-      {pageView === 'coverage' ? (
+      {pageView === 'branches' ? (
+        <div className="flex min-h-0 flex-1 gap-4">
+          <PageScroll viewportClassName="min-w-0 flex-1 pr-1">
+            <DialogueBranchView
+              project={project}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              onAddVariant={(ctx) => {
+                const t = createVariantTemplate(project, {
+                  role: ctx.role,
+                  actionId: ctx.actionId,
+                  respondsToActionId: ctx.respondsToActionId,
+                  tier: ctx.outcomeTier,
+                  text: '{actor_name} → {target_name}',
+                  variantLabel: 'New variant',
+                  branchSlotId: ctx.branchSlotId,
+                })
+                addItem('dialogueTemplates', t)
+                setSelectedId(t.id)
+              }}
+            />
+          </PageScroll>
+          <div className="flex min-h-0 w-full max-w-xl shrink-0 flex-col rounded-lg border border-border bg-panel">
+            <PageScroll viewportClassName="min-w-0 p-4">
+              {selected ? (
+                <DialogueTemplateEditor
+                  project={project}
+                  selected={selected}
+                  preview={preview}
+                  updateItem={updateItem}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Select a branch variant to edit its line, conditions, and labels.
+                </p>
+              )}
+            </PageScroll>
+          </div>
+        </div>
+      ) : pageView === 'coverage' ? (
         <PageScroll viewportClassName="pr-1">
           <CoverageGrids
             project={project}
@@ -260,7 +347,7 @@ export function DialoguePage() {
         selectedId={selectedId}
         onSelect={setSelectedId}
         onAdd={() => {
-          const d: DialogueTemplate = {
+          const d = DialogueTemplateSchema.parse({
             id: newId('dlg'),
             text: '{target_name}, hello from {actor_name}.',
             lineRole: 'perform',
@@ -268,7 +355,7 @@ export function DialoguePage() {
             enabled: true,
             sortOrder: project.dialogueTemplates.length,
             isFallback: false,
-          }
+          })
           addItem('dialogueTemplates', d)
           setSelectedId(d.id)
         }}
@@ -316,137 +403,12 @@ export function DialoguePage() {
         emptyHint="Author response templates by action and outcome."
         detail={
           selected ? (
-            <div className="max-w-xl space-y-3">
-              <div>
-                <Label>Template text</Label>
-                <TextArea
-                  rows={4}
-                  value={selected.text}
-                  onChange={(e) =>
-                    updateItem('dialogueTemplates', selected.id, {
-                      text: e.target.value,
-                    })
-                  }
-                />
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Placeholders: {'{actor_name}'}, {'{target_name}'}, {'{topic}'}
-                </p>
-              </div>
-              <div className="rounded bg-panel-elevated p-2 text-sm">
-                <strong>Preview:</strong> {preview}
-              </div>
-              <InspectorSelect
-                label="Line role"
-                value={selected.lineRole ?? 'perform'}
-                options={[
-                  { value: 'perform', label: 'Perform (actor speaks)' },
-                  { value: 'respond', label: 'Respond (after player)' },
-                ]}
-                onChange={(v) => {
-                  const role = v as 'perform' | 'respond'
-                  updateItem('dialogueTemplates', selected.id, {
-                    lineRole: role,
-                    ...(role === 'perform'
-                      ? { respondsToActionId: undefined }
-                      : {}),
-                  })
-                }}
-              />
-              {(selected.lineRole ?? 'perform') === 'perform' ? (
-                <InspectorSelect
-                  label="Action"
-                  allowEmpty
-                  emptyLabel="Any"
-                  value={selected.actionId ?? ''}
-                  options={project.actions.map((a) => ({
-                    value: a.id,
-                    label: a.name,
-                  }))}
-                  onChange={(v) =>
-                    updateItem('dialogueTemplates', selected.id, {
-                      actionId: v || undefined,
-                    })
-                  }
-                />
-              ) : (
-                <>
-                  <InspectorSelect
-                    label="Speaker's move (NPC action)"
-                    allowEmpty
-                    emptyLabel="Any speaker move"
-                    value={selected.actionId ?? ''}
-                    options={project.actions
-                      .filter((a) => !a.endsConversation)
-                      .map((a) => ({
-                        value: a.id,
-                        label: a.name,
-                      }))}
-                    onChange={(v) =>
-                      updateItem('dialogueTemplates', selected.id, {
-                        actionId: v || undefined,
-                      })
-                    }
-                  />
-                  <InspectorSelect
-                    label="Responds to action"
-                    allowEmpty
-                    emptyLabel="Any player action"
-                    value={selected.respondsToActionId ?? ''}
-                    options={project.actions
-                      .filter((a) => !a.endsConversation)
-                      .map((a) => ({
-                        value: a.id,
-                        label: a.name,
-                      }))}
-                    onChange={(v) =>
-                      updateItem('dialogueTemplates', selected.id, {
-                        respondsToActionId: v || undefined,
-                      })
-                    }
-                  />
-                </>
-              )}
-              <div className="rounded border border-border p-2">
-                <Label className="mb-2 block">Speaker conditions (voice)</Label>
-                <RuleBuilder
-                  project={project}
-                  value={selected.conditions ?? { type: 'group', op: 'AND', children: [] }}
-                  onChange={(conditions) =>
-                    updateItem('dialogueTemplates', selected.id, {
-                      conditions: conditionIsEmpty(conditions)
-                        ? undefined
-                        : conditions,
-                    })
-                  }
-                />
-              </div>
-              <InspectorSelect
-                label="Outcome tier"
-                allowEmpty
-                emptyLabel="Any"
-                value={selected.outcomeTier ?? ''}
-                options={[
-                  'negative',
-                  'neutral',
-                  'positive',
-                  'very_positive',
-                ].map((t) => ({ value: t, label: t }))}
-                onChange={(v) =>
-                  updateItem('dialogueTemplates', selected.id, {
-                    outcomeTier: (v || undefined) as OutcomeTier | undefined,
-                  })
-                }
-              />
-              <SwitchRow
-                label="Fallback response"
-                checked={selected.isFallback}
-                onCheckedChange={(checked) =>
-                  updateItem('dialogueTemplates', selected.id, {
-                    isFallback: checked,
-                  })
-                }
-              />
-            </div>
+            <DialogueTemplateEditor
+              project={project}
+              selected={selected}
+              preview={preview}
+              updateItem={updateItem}
+            />
           ) : undefined
         }
       />
@@ -460,6 +422,196 @@ export function DialoguePage() {
         onReplace={del.replaceWith}
       />
     </PageLayout>
+  )
+}
+
+function DialogueTemplateEditor({
+  project,
+  selected,
+  preview,
+  updateItem,
+}: {
+  project: Project
+  selected: DialogueTemplate
+  preview: string
+  updateItem: (
+    key: 'dialogueTemplates',
+    id: string,
+    patch: Partial<DialogueTemplate>,
+  ) => void
+}) {
+  return (
+    <div className="space-y-3">
+      <div>
+        <Label>Variant label</Label>
+        <Input
+          className="mt-1"
+          value={selected.variantLabel ?? ''}
+          placeholder="e.g. Shy reply, Warm delivery"
+          onChange={(e) =>
+            updateItem('dialogueTemplates', selected.id, {
+              variantLabel: e.target.value || undefined,
+            })
+          }
+        />
+      </div>
+      <div>
+        <Label>Template text</Label>
+        <TextArea
+          rows={4}
+          value={selected.text}
+          onChange={(e) =>
+            updateItem('dialogueTemplates', selected.id, { text: e.target.value })
+          }
+        />
+        <p className="mt-1 text-xs text-muted-foreground">
+          Placeholders: {'{actor_name}'}, {'{target_name}'}, {'{topic}'}
+        </p>
+      </div>
+      <div className="rounded-lg border border-border/60 bg-panel-elevated/50 p-3 text-sm text-foreground/90">
+        <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-foreground/55">
+          Preview
+        </p>
+        <p className="leading-relaxed">{preview || '—'}</p>
+      </div>
+      {selected.branchSlotId ? (
+        <p className="text-xs text-foreground/50">
+          Branch slot{' '}
+          <code className="rounded bg-panel-elevated px-1 py-0.5 font-mono text-[11px] text-foreground/75">
+            {selected.branchSlotId}
+          </code>
+        </p>
+      ) : null}
+      <InspectorSelect
+        label="Line role"
+        value={selected.lineRole ?? 'perform'}
+        options={[
+          { value: 'perform', label: 'Perform (actor speaks)' },
+          { value: 'respond', label: 'Respond (after other actor)' },
+        ]}
+        onChange={(v) => {
+          const role = v as 'perform' | 'respond'
+          updateItem('dialogueTemplates', selected.id, {
+            lineRole: role,
+            ...(role === 'perform' ? { respondsToActionId: undefined } : {}),
+          })
+        }}
+      />
+      {(selected.lineRole ?? 'perform') === 'perform' ? (
+        <InspectorSelect
+          label="Interaction"
+          allowEmpty
+          emptyLabel="Any"
+          value={selected.actionId ?? ''}
+          options={project.actions.map((a) => ({
+            value: a.id,
+            label: a.name,
+          }))}
+          onChange={(v) =>
+            updateItem('dialogueTemplates', selected.id, {
+              actionId: v || undefined,
+            })
+          }
+        />
+      ) : (
+        <>
+          <InspectorSelect
+            label="Speaker's interaction (NPC)"
+            allowEmpty
+            emptyLabel="Any speaker move"
+            value={selected.actionId ?? ''}
+            options={project.actions
+              .filter((a) => !a.endsConversation)
+              .map((a) => ({
+                value: a.id,
+                label: a.name,
+              }))}
+            onChange={(v) =>
+              updateItem('dialogueTemplates', selected.id, {
+                actionId: v || undefined,
+              })
+            }
+          />
+          <InspectorSelect
+            label="Responds to interaction"
+            allowEmpty
+            emptyLabel="Any trigger"
+            value={selected.respondsToActionId ?? ''}
+            options={project.actions
+              .filter((a) => !a.endsConversation)
+              .map((a) => ({
+                value: a.id,
+                label: a.name,
+              }))}
+            onChange={(v) =>
+              updateItem('dialogueTemplates', selected.id, {
+                respondsToActionId: v || undefined,
+              })
+            }
+          />
+        </>
+      )}
+      <div className="rounded-lg border border-border/60 bg-panel p-3">
+        <Label className="mb-2 block">Branch conditions</Label>
+        <p className="mb-2 text-xs text-foreground/50">
+          Extra variants in the same branch compete; conditions must pass at runtime.
+        </p>
+        <RuleBuilder
+          project={project}
+          value={
+            selected.conditions ?? { type: 'group', op: 'AND', children: [] }
+          }
+          onChange={(conditions) =>
+            updateItem('dialogueTemplates', selected.id, {
+              conditions: conditionIsEmpty(conditions)
+                ? undefined
+                : conditions,
+            })
+          }
+        />
+      </div>
+      <InspectorSelect
+        label="Execution outcome tier"
+        allowEmpty
+        emptyLabel="Any tier"
+        value={selected.outcomeTier ?? ''}
+        options={[
+          'negative',
+          'neutral',
+          'positive',
+          'very_positive',
+        ].map((t) => ({ value: t, label: t }))}
+        onChange={(v) =>
+          updateItem('dialogueTemplates', selected.id, {
+            outcomeTier: (v || undefined) as OutcomeTier | undefined,
+          })
+        }
+      />
+      <InspectorSelect
+        label="Reaction branch"
+        allowEmpty
+        emptyLabel="Any reaction"
+        value={selected.reactionOutcome ?? ''}
+        options={[
+          { value: 'positive', label: 'Positive reaction' },
+          { value: 'negative', label: 'Negative reaction' },
+          { value: 'neutral', label: 'Neutral reaction' },
+          { value: 'mixed', label: 'Mixed reaction' },
+        ]}
+        onChange={(v) =>
+          updateItem('dialogueTemplates', selected.id, {
+            reactionOutcome: v || undefined,
+          })
+        }
+      />
+      <SwitchRow
+        label="Fallback response"
+        checked={selected.isFallback ?? false}
+        onCheckedChange={(checked) =>
+          updateItem('dialogueTemplates', selected.id, { isFallback: checked })
+        }
+      />
+    </div>
   )
 }
 
@@ -522,14 +674,16 @@ function CoverageGrid({
 }) {
   return (
     <section>
-      <h3 className="mb-2 text-sm font-medium">{title}</h3>
-      <div className="overflow-x-auto rounded border border-border">
-        <table className="w-full text-xs">
+      <h3 className="mb-2 text-sm font-medium text-foreground">{title}</h3>
+      <div className="overflow-x-auto rounded-lg border border-border">
+        <table className="w-full text-xs text-foreground/80">
           <thead>
             <tr className="border-b border-border bg-panel-elevated">
-              <th className="p-2 text-left">Action</th>
+              <th className="p-2 text-left font-medium text-foreground/60">
+                Action
+              </th>
               {tiers.map((t) => (
-                <th key={t} className="p-2 text-center">
+                <th key={t} className="p-2 text-center font-medium text-foreground/60">
                   {t}
                 </th>
               ))}
@@ -538,7 +692,9 @@ function CoverageGrid({
           <tbody>
             {actions.map((a) => (
               <tr key={a.id} className="border-b border-border/60">
-                <td className="p-2">{actionById.get(a.id) ?? a.name}</td>
+                <td className="p-2 font-medium text-foreground/85">
+                  {actionById.get(a.id) ?? a.name}
+                </td>
                 {tiers.map((tier) => {
                   const n = grid.get(a.id)?.get(tier) ?? 0
                   const empty = n === 0
@@ -546,10 +702,10 @@ function CoverageGrid({
                     <td key={tier} className="p-1 text-center">
                       <button
                         type="button"
-                        className={`min-w-8 rounded px-2 py-1 ${
+                        className={`min-w-8 rounded-md px-2 py-1 font-medium transition-colors ${
                           empty
-                            ? 'bg-destructive/20 text-destructive'
-                            : 'bg-panel-elevated hover:bg-accent/20'
+                            ? 'bg-ce-negative/15 text-ce-negative hover:bg-ce-negative/25'
+                            : 'bg-panel-elevated text-foreground hover:bg-panel-elevated/80'
                         }`}
                         onClick={() => onCell(role, a.id, tier)}
                       >

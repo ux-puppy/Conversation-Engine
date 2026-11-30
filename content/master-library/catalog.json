@@ -1719,7 +1719,14 @@
         "Confidence",
         "Assertiveness",
         "Diplomacy",
-        "Deception detection"
+        "Deception detection",
+        "Cooking",
+        "Baking",
+        "Playing guitar",
+        "Playing piano",
+        "Singing",
+        "Gardening",
+        "Photography"
       ]
     }
   }

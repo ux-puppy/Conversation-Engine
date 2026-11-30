@@ -1,3 +1,9 @@
+import { clampEmotionalField } from '../lib/emotionalFeelings'
+import {
+  clampRelationshipField,
+  isRelationshipPropertyField,
+  projectRelationshipProperties,
+} from '../lib/relationshipProperties'
 import type {
   Character,
   Project,
@@ -12,20 +18,21 @@ export type MutableConversationState = {
   relationshipBa: Relationship
 }
 
-function clampField(field: string, value: number): number {
-  switch (field) {
-    case 'mood':
-      return Math.max(-100, Math.min(100, value))
-    case 'energy':
-    case 'socialBattery':
-    case 'trust':
-    case 'familiarity':
-      return Math.max(0, Math.min(100, value))
-    case 'affinity':
-      return Math.max(-100, Math.min(100, value))
-    default:
-      return value
+function clampField(
+  project: Project | undefined,
+  field: string,
+  value: number,
+): number {
+  if (project && isRelationshipPropertyField(project, field)) {
+    return clampRelationshipField(project, field, value)
   }
+  if (field === 'affinity') {
+    return Math.max(-100, Math.min(100, value))
+  }
+  if (field === 'trust' || field === 'familiarity') {
+    return Math.max(0, Math.min(100, value))
+  }
+  return clampEmotionalField(field, value)
 }
 
 function readNumeric(
@@ -43,18 +50,10 @@ function readNumeric(
       return (state.target.emotionalState as Record<string, number>)[field]
     }
   }
-  if (who === 'relationship_ab') {
-    const rel = state.relationshipAb
-    if (field === 'affinity') return rel.affinity
-    if (field === 'trust') return rel.trust
-    if (field === 'familiarity') return rel.familiarity
-    return 0
-  }
-  if (who === 'relationship_ba') {
-    const rel = state.relationshipBa
-    if (field === 'affinity') return rel.affinity
-    if (field === 'trust') return rel.trust
-    if (field === 'familiarity') return rel.familiarity
+  if (who === 'relationship_ab' || who === 'relationship_ba') {
+    const rel = who === 'relationship_ab' ? state.relationshipAb : state.relationshipBa
+    const row = rel as Record<string, number>
+    if (field in row && typeof row[field] === 'number') return row[field]
     return 0
   }
   return 0
@@ -65,20 +64,19 @@ function writeNumeric(
   who: StateEffect['who'],
   field: string,
   value: number,
+  project?: Project,
 ): void {
-  const v = clampField(field, value)
+  const v = clampField(project, field, value)
   if (who === 'actor' && field in state.actor.emotionalState) {
     ;(state.actor.emotionalState as Record<string, number>)[field] = v
   } else if (who === 'target' && field in state.target.emotionalState) {
     ;(state.target.emotionalState as Record<string, number>)[field] = v
-  } else if (who === 'relationship_ab') {
-    if (field === 'affinity') state.relationshipAb.affinity = v
-    else if (field === 'trust') state.relationshipAb.trust = v
-    else if (field === 'familiarity') state.relationshipAb.familiarity = v
-  } else if (who === 'relationship_ba') {
-    if (field === 'affinity') state.relationshipBa.affinity = v
-    else if (field === 'trust') state.relationshipBa.trust = v
-    else if (field === 'familiarity') state.relationshipBa.familiarity = v
+  } else if (who === 'relationship_ab' || who === 'relationship_ba') {
+    const rel = who === 'relationship_ab' ? state.relationshipAb : state.relationshipBa
+    const row = rel as Record<string, number>
+    if (field in row || isRelationshipPropertyField(project, field)) {
+      row[field] = v
+    }
   }
 }
 
@@ -92,12 +90,13 @@ export type AppliedChange = {
 export function applyEffects(
   state: MutableConversationState,
   effects: StateEffect[],
+  project?: Project,
 ): AppliedChange[] {
   const changes: AppliedChange[] = []
   for (const eff of effects) {
     const before = readNumeric(state, eff.who, eff.field)
     const after = before + eff.delta
-    writeNumeric(state, eff.who, eff.field, after)
+    writeNumeric(state, eff.who, eff.field, after, project)
     changes.push({
       who: eff.who,
       field: eff.field,
@@ -108,39 +107,42 @@ export function applyEffects(
   return changes
 }
 
-export function ensureRelationships(
+function newRelationshipPair(
   project: Project,
   actorId: string,
   targetId: string,
 ): { ab: Relationship; ba: Relationship } {
   const defaults = project.settings.relationshipDefaults
+  const make = (sourceId: string, destId: string): Relationship => {
+    const base: Record<string, unknown> = {
+      id: `rel_${sourceId}_${destId}`,
+      sourceCharacterId: sourceId,
+      targetCharacterId: destId,
+      narrativeFlags: [] as string[],
+    }
+    for (const p of projectRelationshipProperties(project)) {
+      base[p.id] = defaults[p.id] ?? p.defaultValue
+    }
+    return base as Relationship
+  }
+  return { ab: make(actorId, targetId), ba: make(targetId, actorId) }
+}
+
+export function ensureRelationships(
+  project: Project,
+  actorId: string,
+  targetId: string,
+): { ab: Relationship; ba: Relationship } {
   let ab = project.relationships.find(
     (r) => r.sourceCharacterId === actorId && r.targetCharacterId === targetId,
   )
   let ba = project.relationships.find(
     (r) => r.sourceCharacterId === targetId && r.targetCharacterId === actorId,
   )
-  if (!ab) {
-    ab = {
-      id: `rel_${actorId}_${targetId}`,
-      sourceCharacterId: actorId,
-      targetCharacterId: targetId,
-      affinity: defaults.affinity,
-      trust: defaults.trust,
-      familiarity: defaults.familiarity,
-      narrativeFlags: [],
-    }
-  }
-  if (!ba) {
-    ba = {
-      id: `rel_${targetId}_${actorId}`,
-      sourceCharacterId: targetId,
-      targetCharacterId: actorId,
-      affinity: defaults.affinity,
-      trust: defaults.trust,
-      familiarity: defaults.familiarity,
-      narrativeFlags: [],
-    }
+  if (!ab || !ba) {
+    const pair = newRelationshipPair(project, actorId, targetId)
+    if (!ab) ab = pair.ab
+    if (!ba) ba = pair.ba
   }
   return {
     ab: { ...ab, narrativeFlags: ab.narrativeFlags ?? [] },

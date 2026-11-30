@@ -25,7 +25,7 @@ export function ConditionTreeView({
         style={{ paddingLeft: depth * 14 }}
       >
         <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground/60" />
-        <span className="font-mono">{formatConditionLeaf(project, node)}</span>
+        <span>{formatConditionLeaf(project, node)}</span>
       </div>
     )
   }
@@ -82,12 +82,12 @@ function ConditionGroupView({
               : 'bg-panel-elevated text-foreground/90',
           )}
         >
-          {node.op}
+          {node.op === 'AND' ? 'All of' : 'Any of'}
         </span>
         <span className="text-muted-foreground">
           {childCount === 0
             ? 'no conditions'
-            : `${childCount} branch${childCount === 1 ? '' : 'es'}`}
+            : `${childCount} condition${childCount === 1 ? '' : 's'}`}
         </span>
       </button>
       {open &&

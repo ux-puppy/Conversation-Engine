@@ -1,5 +1,10 @@
 import type { ConditionLeaf, ConditionNode } from '../schema/conditions'
 import type { Project } from '../schema/entities'
+import {
+  formatComparator,
+  formatSubject,
+  formatWho,
+} from './conditionLabels'
 
 function defName(
   project: Project,
@@ -24,48 +29,53 @@ function actionName(project: Project, id: string) {
   return project.actions.find((a) => a.id === id)?.name ?? id.slice(0, 10)
 }
 
+function flagName(_project: Project, id: string) {
+  return id.slice(0, 24)
+}
+
 export function formatConditionLeaf(
   project: Project,
   leaf: ConditionLeaf,
 ): string {
-  const who = leaf.who === 'actor' ? 'Actor' : 'Target'
+  const who = formatWho(leaf.who)
+  const comp = formatComparator(leaf.comparator)
+  const subjectLabel = formatSubject(leaf.subject)
   const ref = defName(project, leaf.subject, leaf.refId)
-  let subject =
-    ref && ['trait', 'skill', 'preference', 'interest'].includes(leaf.subject)
-      ? `${leaf.subject} (${ref})`
-      : leaf.subject
+
+  let detail = subjectLabel
+  if (ref && ['trait', 'skill', 'preference', 'interest'].includes(leaf.subject)) {
+    detail = `${subjectLabel}: ${ref}`
+  }
+  if (leaf.subject === 'topicInterest' && leaf.refId) {
+    detail = `${subjectLabel}: ${defName(project, 'interest', leaf.refId)}`
+  }
+  if (
+    (leaf.subject === 'sessionFlag' || leaf.subject === 'relationshipFlag') &&
+    leaf.refId
+  ) {
+    detail = `${subjectLabel}: ${flagName(project, leaf.refId)}`
+  }
+  if (leaf.subject === 'sessionAction' && leaf.refId) {
+    detail = `${subjectLabel}: ${actionName(project, leaf.refId)}`
+  }
   if (
     leaf.subject === 'currentAction' ||
     leaf.subject === 'recentAction' ||
     leaf.subject === 'ownLastAction'
   ) {
-    subject = `${leaf.subject} (${actionName(project, String(leaf.value))})`
-  }
-  if (leaf.subject === 'topicInterest' && leaf.refId) {
-    subject = `topicInterest (${defName(project, 'interest', leaf.refId)})`
-  }
-  if (
-    (leaf.subject === 'sessionFlag' ||
-      leaf.subject === 'relationshipFlag') &&
-    leaf.refId
-  ) {
-    const fn =
-      project.narrativeFlags.find((f) => f.id === leaf.refId)?.name ?? leaf.refId
-    subject = `${leaf.subject} (${fn})`
-  }
-  if (leaf.subject === 'sessionAction' && leaf.refId) {
-    subject = `sessionAction (${actionName(project, leaf.refId)})`
+    const action = actionName(project, String(leaf.value))
+    if (leaf.comparator === 'has' || leaf.comparator === 'notHas') {
+      return `${detail} ${comp} ${action}`
+    }
+    return `${detail} ${comp} “${action}”`
   }
   if (leaf.comparator === 'has' || leaf.comparator === 'notHas') {
     if (leaf.subject === 'sharedMemory') {
-      return `${who} sharedMemory "${leaf.value}" ${leaf.comparator}`
+      return `${who} ${detail} ${comp} “${leaf.value}”`
     }
-    return `${who} ${subject} ${leaf.comparator}`
+    return `${who} ${detail} ${comp}`
   }
-  if (leaf.subject === 'currentAction' || leaf.subject === 'recentAction') {
-    return `${subject} ${leaf.comparator} ${leaf.value}`
-  }
-  return `${who} ${subject} ${leaf.comparator} ${leaf.value}`
+  return `${who} ${detail} ${comp} ${leaf.value}`
 }
 
 export function countConditionNodes(node: ConditionNode): number {

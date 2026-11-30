@@ -4,7 +4,12 @@ type CategoryDefinition = Project['categories'][number]
 type InterestDefinition = Project['interests'][number]
 type PreferenceDefinition = Project['preferences'][number]
 type SkillDefinition = Project['skills'][number]
+type SkillCategoryDefinition = Project['skillCategories'][number]
 import { loadMasterCatalog } from './loadCatalog'
+import {
+  buildDefaultSkillCategories,
+  skillCategoryIdForName,
+} from './buildSkillCategories'
 import { catId, interestId, prefId, skillId, traitId } from './slug'
 import { MASTER_IDS } from './MASTER_IDS'
 
@@ -93,12 +98,17 @@ export function buildPreferences(): PreferenceDefinition[] {
   }))
 }
 
+export function buildSkillCategories(): SkillCategoryDefinition[] {
+  return buildDefaultSkillCategories()
+}
+
 export function buildSkills(): SkillDefinition[] {
   const catalog = loadMasterCatalog()
   return catalog.sections.skills.items.map((name, i) => ({
     id: skillId(name),
     name,
-    description: `Social skill: ${name}`,
+    description: `Ability: ${name}`,
+    categoryId: skillCategoryIdForName(name),
     scaleMin: 0,
     scaleMax: 5,
     enabled: true,

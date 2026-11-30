@@ -17,6 +17,11 @@ export type Dependent = {
   field: string
 }
 
+function collectConditionSubjects(node: ConditionNode, out: Set<string>): void {
+  if (node.type === 'leaf') out.add(String(node.subject))
+  else node.children.forEach((c) => collectConditionSubjects(c, out))
+}
+
 function collectConditionRefs(node: ConditionNode, out: Set<string>): void {
   if (node.type === 'leaf') {
     if (node.refId) out.add(node.refId)
@@ -77,8 +82,70 @@ export function findDependents(
         field: 'skillLevels',
       })
     }
+    if (c.ageBracketId === refId) {
+      deps.push({
+        entityType: 'character',
+        entityId: c.id,
+        entityName: c.name,
+        field: 'ageBracketId',
+      })
+    }
+    if (c.genderId === refId) {
+      deps.push({
+        entityType: 'character',
+        entityId: c.id,
+        entityName: c.name,
+        field: 'genderId',
+      })
+    }
+    if ((c.sexualPreferenceIds ?? []).includes(refId)) {
+      deps.push({
+        entityType: 'character',
+        entityId: c.id,
+        entityName: c.name,
+        field: 'sexualPreferenceIds',
+      })
+    }
+  }
+  for (const a of project.sexualAttractions) {
+    if ((a.compatibleGenderIds ?? []).includes(refId)) {
+      deps.push({
+        entityType: 'sexualAttraction',
+        entityId: a.id,
+        entityName: a.name,
+        field: 'compatibleGenderIds',
+      })
+    }
+  }
+  for (const c of project.characters) {
+    if (refId in c.emotionalState) {
+      deps.push({
+        entityType: 'character',
+        entityId: c.id,
+        entityName: c.name,
+        field: 'emotionalState',
+      })
+    }
   }
   for (const a of project.actions) {
+    for (const eff of a.effects) {
+      if (eff.field === refId)
+        deps.push({
+          entityType: 'action',
+          entityId: a.id,
+          entityName: a.name,
+          field: 'effects',
+        })
+    }
+    const subjects = new Set<string>()
+    collectConditionSubjects(a.eligibility, subjects)
+    if (subjects.has(refId))
+      deps.push({
+        entityType: 'action',
+        entityId: a.id,
+        entityName: a.name,
+        field: 'eligibility',
+      })
     if (a.requiredSkillId === refId)
       deps.push({
         entityType: 'action',
@@ -143,30 +210,14 @@ export function findDependents(
         })
     }
   }
-  for (const r of project.rules) {
-    const refs = new Set<string>()
-    collectConditionRefs(r.conditions, refs)
-    if (refs.has(refId))
+  for (const s of project.skills) {
+    if (s.categoryId === refId) {
       deps.push({
-        entityType: 'rule',
-        entityId: r.id,
-        entityName: r.name,
-        field: 'conditions',
+        entityType: 'skill',
+        entityId: s.id,
+        entityName: s.name,
+        field: 'categoryId',
       })
-    const ne = r.narrativeEffects
-    for (const fid of [
-      ...(ne?.addSessionFlags ?? []),
-      ...(ne?.removeSessionFlags ?? []),
-      ...(ne?.addRelationshipFlags ?? []),
-      ...(ne?.removeRelationshipFlags ?? []),
-    ]) {
-      if (fid === refId)
-        deps.push({
-          entityType: 'rule',
-          entityId: r.id,
-          entityName: r.name,
-          field: 'narrativeEffects',
-        })
     }
   }
   for (const t of project.traits) {
@@ -181,11 +232,18 @@ export function findDependents(
   return deps
 }
 
-function exists(
-  project: Project,
-  collection: 'traits' | 'skills' | 'preferences' | 'interests' | 'actions' | 'categories',
-  id: string,
-): boolean {
+type RefCollection =
+  | 'traits'
+  | 'skills'
+  | 'preferences'
+  | 'interests'
+  | 'actions'
+  | 'categories'
+  | 'ageBrackets'
+  | 'genders'
+  | 'sexualAttractions'
+
+function exists(project: Project, collection: RefCollection, id: string): boolean {
   const map = {
     traits: project.traits,
     skills: project.skills,
@@ -193,6 +251,9 @@ function exists(
     interests: project.interests,
     actions: project.actions,
     categories: project.categories,
+    ageBrackets: project.ageBrackets,
+    genders: project.genders,
+    sexualAttractions: project.sexualAttractions,
   }
   return map[collection].some((x) => x.id === id)
 }
@@ -219,6 +280,52 @@ export function validateProject(project: Project): ReferenceIssue[] {
           refId: t.traitId,
           message: `Assigned trait is disabled`,
         })
+    }
+    if (c.ageBracketId && !exists(project, 'ageBrackets', c.ageBracketId)) {
+      issues.push({
+        severity: 'error',
+        entityType: 'character',
+        entityId: c.id,
+        entityName: c.name,
+        refId: c.ageBracketId,
+        message: 'Missing age bracket reference',
+      })
+    }
+    if (c.genderId && !exists(project, 'genders', c.genderId)) {
+      issues.push({
+        severity: 'error',
+        entityType: 'character',
+        entityId: c.id,
+        entityName: c.name,
+        refId: c.genderId,
+        message: 'Missing gender reference',
+      })
+    }
+    for (const prefId of c.sexualPreferenceIds ?? []) {
+      if (!exists(project, 'sexualAttractions', prefId)) {
+        issues.push({
+          severity: 'error',
+          entityType: 'character',
+          entityId: c.id,
+          entityName: c.name,
+          refId: prefId,
+          message: 'Missing sexual preference reference',
+        })
+      }
+    }
+  }
+  for (const a of project.sexualAttractions) {
+    for (const gid of a.compatibleGenderIds ?? []) {
+      if (!exists(project, 'genders', gid)) {
+        issues.push({
+          severity: 'error',
+          entityType: 'sexualAttraction',
+          entityId: a.id,
+          entityName: a.name,
+          refId: gid,
+          message: 'Missing gender reference on compatible genders',
+        })
+      }
     }
   }
   for (const a of project.actions) {
@@ -271,20 +378,6 @@ export function validateProject(project: Project): ReferenceIssue[] {
         refId: n.topicInterestId,
         message: 'Missing narrative topic interest',
       })
-    for (const fid of [
-      ...(n?.addSessionFlags ?? []),
-      ...(n?.addRelationshipFlags ?? []),
-    ]) {
-      if (!project.narrativeFlags.some((f) => f.id === fid))
-        issues.push({
-          severity: 'warning',
-          entityType: 'action',
-          entityId: a.id,
-          entityName: a.name,
-          refId: fid,
-          message: 'Unknown narrative flag on action',
-        })
-    }
   }
   for (const d of project.dialogueTemplates) {
     if (d.actionId && !exists(project, 'actions', d.actionId))
@@ -308,30 +401,6 @@ export function validateProject(project: Project): ReferenceIssue[] {
         refId: d.respondsToActionId,
         message: 'Missing responds-to action reference',
       })
-  }
-  for (const r of project.rules) {
-    const refs = new Set<string>()
-    collectConditionRefs(r.conditions, refs)
-    for (const id of refs) {
-      if (
-        project.traits.some((t) => t.id === id) ||
-        project.interests.some((t) => t.id === id) ||
-        project.preferences.some((t) => t.id === id) ||
-        project.skills.some((t) => t.id === id) ||
-        project.narrativeFlags.some((t) => t.id === id) ||
-        project.actions.some((t) => t.id === id)
-      )
-        continue
-      if (!id) continue
-      issues.push({
-        severity: 'warning',
-        entityType: 'rule',
-        entityId: r.id,
-        entityName: r.name,
-        refId: id,
-        message: 'Unknown reference in rule conditions',
-      })
-    }
   }
   const ids = new Set<string>()
   const all = [

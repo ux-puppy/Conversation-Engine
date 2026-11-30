@@ -1,38 +1,35 @@
-import type { ConditionGroup, ConditionNode } from '../schema/conditions'
+import { useMemo } from 'react'
+import type { ConditionGroup, ConditionLeaf, ConditionNode } from '../schema/conditions'
 import { emptyConditionGroup } from '../schema/conditions'
+import {
+  COMPARATOR_OPTIONS,
+} from '../lib/conditionLabels'
+import { buildSubjectOptions } from '../lib/conditionSubjects'
+import { fieldCaption, labeledField } from '../lib/fieldStyles'
+import { cn } from '../lib/utils'
+import type { Project } from '../schema/entities'
 import { Button } from './ui/Button'
-import { Input, Label } from './ui/Input'
+import { Input } from './ui/Input'
 import { CompactSelect } from './ui/compact-select'
 import { SegmentedControl } from './ui/segmented-control'
-import type { Project } from '../schema/entities'
 
 type Props = {
   value: ConditionNode
   onChange: (v: ConditionNode) => void
   project: Project
+  className?: string
 }
 
-const SUBJECTS = [
-  'trait',
-  'skill',
-  'preference',
-  'interest',
-  'mood',
-  'energy',
-  'socialBattery',
-  'affinity',
-  'trust',
-  'familiarity',
-  'currentAction',
-  'recentAction',
-  'ownLastAction',
-  'topic',
-  'topicInterest',
-  'sessionFlag',
-  'relationshipFlag',
-  'sessionAction',
-  'sharedMemory',
-] as const
+function collectKnownFlagIds(project: Project): string[] {
+  const ids = new Set<string>()
+  for (const s of project.sessions) {
+    for (const f of s.narrative?.flags ?? []) ids.add(f)
+  }
+  for (const r of project.relationships) {
+    for (const f of r.narrativeFlags ?? []) ids.add(f)
+  }
+  return [...ids].sort()
+}
 
 const ACTION_SUBJECTS = new Set([
   'currentAction',
@@ -56,18 +53,7 @@ const FLAG_SUBJECTS = new Set([
 ])
 const INTEREST_SUBJECTS = new Set(['topicInterest'])
 
-const COMPARATORS = [
-  'eq',
-  'neq',
-  'gt',
-  'gte',
-  'lt',
-  'lte',
-  'has',
-  'notHas',
-] as const
-
-export function RuleBuilder({ value, onChange, project }: Props) {
+export function RuleBuilder({ value, onChange, project, className }: Props) {
   const root: ConditionGroup =
     value.type === 'group' ? value : emptyConditionGroup()
 
@@ -76,25 +62,22 @@ export function RuleBuilder({ value, onChange, project }: Props) {
   }
 
   return (
-    <div className="rounded-md border border-border p-3">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <Label section={false}>IF</Label>
-        <div className="w-40">
-          <SegmentedControl
-            options={[
-              { value: 'AND', label: 'AND' },
-              { value: 'OR', label: 'OR' },
-            ]}
-            value={root.op}
-            onChange={(v) => updateRoot({ ...root, op: v as 'AND' | 'OR' })}
-            fullWidth
-            compact
-          />
-        </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() =>
+    <div
+      className={cn(
+        'w-full min-w-0 rounded-lg border border-border bg-panel-elevated/20 p-3',
+        className,
+      )}
+    >
+      <div className="flex flex-col gap-3 border-b border-border pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-foreground">
+            If
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="shrink-0"
+            onClick={() =>
             updateRoot({
               ...root,
               children: [
@@ -108,208 +91,291 @@ export function RuleBuilder({ value, onChange, project }: Props) {
                 },
               ],
             })
-          }
-        >
-          Add condition
-        </Button>
+            }
+          >
+            Add condition
+          </Button>
+        </div>
+        <FieldSlot label="Match conditions" className="w-full min-w-0">
+          <SegmentedControl
+            options={[
+              {
+                value: 'AND',
+                label: 'AND',
+                tooltip: 'All conditions must match',
+              },
+              {
+                value: 'OR',
+                label: 'OR',
+                tooltip: 'Any condition can match',
+              },
+            ]}
+            value={root.op}
+            onChange={(v) => updateRoot({ ...root, op: v as 'AND' | 'OR' })}
+            fullWidth
+            compact
+          />
+        </FieldSlot>
       </div>
-      {root.children.map((child, idx) => (
-        <div
-          key={idx}
-          className="mb-2 flex flex-wrap items-end gap-2 border-b border-border pb-2"
-        >
-          {child.type === 'leaf' ? (
-            <>
-              {!NO_WHO_SUBJECTS.has(child.subject) && (
-              <div className="w-36">
-                <SegmentedControl
-                  options={[
-                    { value: 'actor', label: 'Actor (speaker)' },
-                    { value: 'target', label: 'Target (listener)' },
-                  ]}
-                  value={child.who}
-                  onChange={(v) => {
+
+      {root.children.length === 0 ? (
+        <p className="pt-3 text-sm text-muted-foreground">
+          No conditions — this group is vacuously true.
+        </p>
+      ) : (
+        <ul className="mt-3 flex flex-col gap-3">
+          {root.children.map((child, idx) =>
+            child.type === 'leaf' ? (
+              <li key={idx}>
+                <ConditionLeafEditor
+                  index={idx}
+                  leaf={child}
+                  project={project}
+                  onChange={(nextLeaf) => {
                     const children = [...root.children]
-                    children[idx] = {
-                      ...child,
-                      who: v as 'actor' | 'target',
-                    }
+                    children[idx] = nextLeaf
                     updateRoot({ ...root, children })
                   }}
-                  fullWidth
-                  compact
-                />
-              </div>
-              )}
-              <CompactSelect
-                className="w-32"
-                value={child.subject}
-                options={SUBJECTS.map((s) => ({ value: s, label: s }))}
-                onChange={(v) => {
-                  const children = [...root.children]
-                  children[idx] = {
-                    ...child,
-                    subject: v as typeof child.subject,
-                    refId: undefined,
+                  onRemove={() =>
+                    updateRoot({
+                      ...root,
+                      children: root.children.filter((_, i) => i !== idx),
+                    })
                   }
-                  updateRoot({ ...root, children })
-                }}
-              />
-              {FLAG_SUBJECTS.has(child.subject) && (
-                <CompactSelect
-                  className="w-40"
-                  allowEmpty
-                  emptyLabel="Select…"
-                  value={
-                    child.subject === 'sessionAction'
-                      ? child.refId ?? ''
-                      : child.refId ?? ''
-                  }
-                  options={
-                    child.subject === 'sessionAction'
-                      ? project.actions.map((a) => ({
-                          value: a.id,
-                          label: a.name,
-                        }))
-                      : project.narrativeFlags.map((f) => ({
-                          value: f.id,
-                          label: f.name,
-                        }))
-                  }
-                  onChange={(refId) => {
-                    const children = [...root.children]
-                    children[idx] = {
-                      ...child,
-                      refId: refId || undefined,
-                    }
-                    updateRoot({ ...root, children })
-                  }}
                 />
-              )}
-              {INTEREST_SUBJECTS.has(child.subject) && (
-                <CompactSelect
-                  className="w-36"
-                  allowEmpty
-                  emptyLabel="Interest…"
-                  value={child.refId ?? ''}
-                  options={project.interests.map((i) => ({
-                    value: i.id,
-                    label: i.name,
-                  }))}
-                  onChange={(refId) => {
-                    const children = [...root.children]
-                    children[idx] = {
-                      ...child,
-                      refId: refId || undefined,
-                    }
-                    updateRoot({ ...root, children })
-                  }}
-                />
-              )}
-              {['trait', 'skill', 'preference', 'interest'].includes(
-                child.subject,
-              ) && (
-                <CompactSelect
-                  className="w-36"
-                  allowEmpty
-                  emptyLabel="Select…"
-                  value={child.refId ?? ''}
-                  options={(
-                    child.subject === 'trait'
-                      ? project.traits
-                      : child.subject === 'skill'
-                        ? project.skills
-                        : child.subject === 'preference'
-                          ? project.preferences
-                          : project.interests
-                  ).map((d) => ({ value: d.id, label: d.name }))}
-                  onChange={(refId) => {
-                    const children = [...root.children]
-                    children[idx] = {
-                      ...child,
-                      refId: refId || undefined,
-                    }
-                    updateRoot({ ...root, children })
-                  }}
-                />
-              )}
-              <CompactSelect
-                className="w-24"
-                value={child.comparator}
-                options={COMPARATORS.map((c) => ({ value: c, label: c }))}
-                onChange={(v) => {
-                  const children = [...root.children]
-                  children[idx] = {
-                    ...child,
-                    comparator: v as typeof child.comparator,
-                  }
-                  updateRoot({ ...root, children })
-                }}
-              />
-              {FLAG_SUBJECTS.has(child.subject) &&
-              !['has', 'notHas'].includes(child.comparator) ? null : ![
-                  'has',
-                  'notHas',
-                ].includes(child.comparator) &&
-                (ACTION_SUBJECTS.has(child.subject) ? (
-                  <CompactSelect
-                    className="w-40"
-                    value={String(child.value)}
-                    options={project.actions.map((a) => ({
+              </li>
+            ) : null,
+          )}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function FieldSlot({
+  label,
+  className,
+  children,
+}: {
+  label: React.ReactNode
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className={cn(labeledField, className)}>
+      <span className={fieldCaption}>{label}</span>
+      {children}
+    </div>
+  )
+}
+
+function ConditionLeafEditor({
+  index,
+  leaf,
+  project,
+  onChange,
+  onRemove,
+}: {
+  index: number
+  leaf: ConditionLeaf
+  project: Project
+  onChange: (leaf: ConditionLeaf) => void
+  onRemove: () => void
+}) {
+  const subjectOptions = useMemo(
+    () => buildSubjectOptions(project),
+    [project],
+  )
+  const showWho = !NO_WHO_SUBJECTS.has(leaf.subject)
+  const showFlagRef = FLAG_SUBJECTS.has(leaf.subject)
+  const showInterestRef = INTEREST_SUBJECTS.has(leaf.subject)
+  const showDefinitionRef = ['trait', 'skill', 'preference', 'interest'].includes(
+    leaf.subject,
+  )
+  const hideValueForFlag =
+    FLAG_SUBJECTS.has(leaf.subject) &&
+    !['has', 'notHas'].includes(leaf.comparator)
+  const hideValueForComparator = ['has', 'notHas'].includes(leaf.comparator)
+  const showValue =
+    !hideValueForFlag &&
+    !hideValueForComparator &&
+    !INTEREST_SUBJECTS.has(leaf.subject)
+
+  return (
+    <article className="rounded-lg border border-border bg-panel p-3 shadow-sm">
+      <header className="mb-3 flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground">
+          Condition {index + 1}
+        </span>
+        <Button size="sm" variant="ghost" className="text-ce-negative" onClick={onRemove}>
+          Remove
+        </Button>
+      </header>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {showWho ? (
+          <FieldSlot label="Who" className="sm:col-span-2">
+            <SegmentedControl
+              options={[
+                {
+                  value: 'actor',
+                  label: 'Speaker',
+                  tooltip: 'Actor (who is performing the action)',
+                },
+                {
+                  value: 'target',
+                  label: 'Listener',
+                  tooltip: 'Target (who receives the action)',
+                },
+              ]}
+              value={leaf.who}
+              onChange={(v) => onChange({ ...leaf, who: v as 'actor' | 'target' })}
+              fullWidth
+              compact
+            />
+          </FieldSlot>
+        ) : null}
+
+        <FieldSlot label="Checks">
+          <CompactSelect
+            className="w-full"
+            value={leaf.subject}
+            options={subjectOptions}
+            onChange={(v) =>
+              onChange({
+                ...leaf,
+                subject: v as typeof leaf.subject,
+                refId: undefined,
+              })
+            }
+          />
+        </FieldSlot>
+
+        {showDefinitionRef ? (
+          <FieldSlot
+            label={
+              leaf.subject === 'trait'
+                ? 'Trait'
+                : leaf.subject === 'skill'
+                  ? 'Skill'
+                  : leaf.subject === 'preference'
+                    ? 'Preference'
+                    : 'Interest'
+            }
+          >
+            <CompactSelect
+              className="w-full"
+              allowEmpty
+              emptyLabel="Select…"
+              value={leaf.refId ?? ''}
+              options={(
+                leaf.subject === 'trait'
+                  ? project.traits
+                  : leaf.subject === 'skill'
+                    ? project.skills
+                    : leaf.subject === 'preference'
+                      ? project.preferences
+                      : project.interests
+              ).map((d) => ({ value: d.id, label: d.name }))}
+              onChange={(refId) =>
+                onChange({ ...leaf, refId: refId || undefined })
+              }
+            />
+          </FieldSlot>
+        ) : null}
+
+        {showFlagRef ? (
+          <FieldSlot
+            label={
+              leaf.subject === 'sessionAction' ? 'Action' : 'Flag'
+            }
+          >
+            <CompactSelect
+              className="w-full"
+              allowEmpty
+              emptyLabel="Select…"
+              value={leaf.refId ?? ''}
+              options={
+                leaf.subject === 'sessionAction'
+                  ? project.actions.map((a) => ({
                       value: a.id,
                       label: a.name,
-                    }))}
-                    onChange={(v) => {
-                      const children = [...root.children]
-                      children[idx] = { ...child, value: v }
-                      updateRoot({ ...root, children })
-                    }}
-                  />
-                ) : child.subject === 'topic' ||
-                  child.subject === 'sharedMemory' ? (
-                  <Input
-                    className="w-28"
-                    value={String(child.value)}
-                    onChange={(e) => {
-                      const children = [...root.children]
-                      children[idx] = {
-                        ...child,
-                        value: e.target.value,
-                      }
-                      updateRoot({ ...root, children })
-                    }}
-                  />
-                ) : INTEREST_SUBJECTS.has(child.subject) ? null : (
-                  <Input
-                    className="w-20"
-                    type="number"
-                    value={Number(child.value)}
-                    onChange={(e) => {
-                      const children = [...root.children]
-                      children[idx] = {
-                        ...child,
-                        value: Number(e.target.value),
-                      }
-                      updateRoot({ ...root, children })
-                    }}
-                  />
-                ))}
-              <Button
-                size="sm"
-                variant="danger"
-                onClick={() => {
-                  updateRoot({
-                    ...root,
-                    children: root.children.filter((_, i) => i !== idx),
-                  })
-                }}
-              >
-                Remove
-              </Button>
-            </>
-          ) : null}
-        </div>
-      ))}
-    </div>
+                    }))
+                  : collectKnownFlagIds(project).map((id) => ({
+                      value: id,
+                      label: id,
+                    }))
+              }
+              onChange={(refId) =>
+                onChange({ ...leaf, refId: refId || undefined })
+              }
+            />
+          </FieldSlot>
+        ) : null}
+
+        {showInterestRef ? (
+          <FieldSlot label="Interest">
+            <CompactSelect
+              className="w-full"
+              allowEmpty
+              emptyLabel="Interest…"
+              value={leaf.refId ?? ''}
+              options={project.interests.map((i) => ({
+                value: i.id,
+                label: i.name,
+              }))}
+              onChange={(refId) =>
+                onChange({ ...leaf, refId: refId || undefined })
+              }
+            />
+          </FieldSlot>
+        ) : null}
+
+        <FieldSlot label="Comparison">
+          <CompactSelect
+            className="w-full"
+            value={leaf.comparator}
+            options={COMPARATOR_OPTIONS}
+            onChange={(v) =>
+              onChange({
+                ...leaf,
+                comparator: v as typeof leaf.comparator,
+              })
+            }
+          />
+        </FieldSlot>
+
+        {showValue ? (
+          <FieldSlot label="Value">
+            {ACTION_SUBJECTS.has(leaf.subject) ? (
+              <CompactSelect
+                className="w-full"
+                value={String(leaf.value)}
+                options={project.actions.map((a) => ({
+                  value: a.id,
+                  label: a.name,
+                }))}
+                onChange={(v) => onChange({ ...leaf, value: v })}
+              />
+            ) : leaf.subject === 'topic' || leaf.subject === 'sharedMemory' ? (
+              <Input
+                className="w-full"
+                value={String(leaf.value)}
+                onChange={(e) => onChange({ ...leaf, value: e.target.value })}
+              />
+            ) : (
+              <Input
+                className="w-full"
+                type="number"
+                value={Number(leaf.value)}
+                onChange={(e) =>
+                  onChange({ ...leaf, value: Number(e.target.value) })
+                }
+              />
+            )}
+          </FieldSlot>
+        ) : null}
+      </div>
+    </article>
   )
 }

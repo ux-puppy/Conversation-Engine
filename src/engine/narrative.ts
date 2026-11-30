@@ -2,14 +2,20 @@ import type {
   ActionDefinition,
   ConversationSession,
   Relationship,
-  RuleDefinition,
   SessionNarrative,
 } from '../schema/entities'
 
 type NarrativeEffects = NonNullable<ActionDefinition['narrative']>
 
 export function defaultSessionNarrative(): SessionNarrative {
-  return { flags: [] }
+  return {
+    flags: [],
+    repetition: {
+      actionCounts: {},
+      topicCounts: {},
+      lastReactionByAction: {},
+    },
+  }
 }
 
 function mergeFlags(
@@ -38,6 +44,7 @@ export function applyNarrativeEffects(
       effects.addSessionFlags,
       effects.removeSessionFlags,
     ),
+    repetition: session.narrative?.repetition,
   }
 
   return {
@@ -59,12 +66,4 @@ export function applyActionNarrative(
   action: ActionDefinition,
 ): { session: ConversationSession; relationshipAb: Relationship } {
   return applyNarrativeEffects(session, relationshipAb, action.narrative)
-}
-
-export function applyRuleNarrative(
-  session: ConversationSession,
-  relationshipAb: Relationship,
-  rule: RuleDefinition,
-): { session: ConversationSession; relationshipAb: Relationship } {
-  return applyNarrativeEffects(session, relationshipAb, rule.narrativeEffects)
 }

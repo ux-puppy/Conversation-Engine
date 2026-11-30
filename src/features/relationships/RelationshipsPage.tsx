@@ -2,6 +2,8 @@ import { PageLayout, PageScroll } from '../../components/PageLayout'
 import { useProjectStore } from '../../store/projectStore'
 import { Input, Label } from '../../components/ui/Input'
 import { ensureRelationships } from '../../engine/effects'
+import { enabledRelationshipProperties } from '../../lib/relationshipProperties'
+import { clampRelationshipField } from '../../lib/relationshipProperties'
 
 export function RelationshipsPage() {
   const project = useProjectStore((s) => s.project)
@@ -10,6 +12,7 @@ export function RelationshipsPage() {
   if (!project) return null
 
   const active = project.characters.filter((c) => c.status === 'active')
+  const properties = enabledRelationshipProperties(project)
 
   const proj = project
 
@@ -26,7 +29,7 @@ export function RelationshipsPage() {
   function updateRel(
     sourceId: string,
     targetId: string,
-    field: 'affinity' | 'trust' | 'familiarity',
+    field: string,
     value: number,
   ) {
     patchProject((p) => {
@@ -39,7 +42,8 @@ export function RelationshipsPage() {
         rel = ensureRelationships(p, sourceId, targetId).ab
         p.relationships.push(rel)
       }
-      rel[field] = value
+      const row = rel as Record<string, number>
+      row[field] = clampRelationshipField(p, field, value)
     })
   }
 
@@ -47,8 +51,8 @@ export function RelationshipsPage() {
     <PageLayout>
       <h2 className="mb-2 shrink-0 text-lg font-semibold">Relationships</h2>
       <p className="mb-4 shrink-0 text-sm text-muted-foreground">
-        Directed values: A→B can differ from B→A. Affinity -100…100; trust and
-        familiarity 0…100.
+        Directed values: A→B can differ from B→A. Configure scales under
+        Definition Libraries → Relationship.
       </p>
       {active.length < 2 ? (
         <p className="text-sm">Add at least two active characters.</p>
@@ -58,9 +62,11 @@ export function RelationshipsPage() {
             <thead>
               <tr className="border-b border-border">
                 <th className="p-2">From → To</th>
-                <th className="p-2">Affinity</th>
-                <th className="p-2">Trust</th>
-                <th className="p-2">Familiarity</th>
+                {properties.map((p) => (
+                  <th key={p.id} className="p-2">
+                    {p.name}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -69,6 +75,7 @@ export function RelationshipsPage() {
                   .filter((to) => to.id !== from.id)
                   .map((to) => {
                     const rel = getRel(from.id, to.id)
+                    const row = rel as Record<string, number>
                     return (
                       <tr
                         key={`${from.id}_${to.id}`}
@@ -77,25 +84,23 @@ export function RelationshipsPage() {
                         <td className="p-2">
                           {from.name} → {to.name}
                         </td>
-                        {(['affinity', 'trust', 'familiarity'] as const).map(
-                          (field) => (
-                            <td key={field} className="p-2">
-                              <Input
-                                type="number"
-                                className="w-20"
-                                value={rel[field]}
-                                onChange={(e) =>
-                                  updateRel(
-                                    from.id,
-                                    to.id,
-                                    field,
-                                    Number(e.target.value),
-                                  )
-                                }
-                              />
-                            </td>
-                          ),
-                        )}
+                        {properties.map((prop) => (
+                          <td key={prop.id} className="p-2">
+                            <Input
+                              type="number"
+                              className="w-20"
+                              value={row[prop.id] ?? 0}
+                              onChange={(e) =>
+                                updateRel(
+                                  from.id,
+                                  to.id,
+                                  prop.id,
+                                  Number(e.target.value),
+                                )
+                              }
+                            />
+                          </td>
+                        ))}
                       </tr>
                     )
                   }),
@@ -108,15 +113,17 @@ export function RelationshipsPage() {
         <div className="mt-6 max-w-md shrink-0">
           <h3 className="text-sm font-medium">Defaults for new pairs</h3>
           <div className="mt-2 grid grid-cols-3 gap-2">
-            {(['affinity', 'trust', 'familiarity'] as const).map((f) => (
-              <div key={f}>
-                <Label>{f}</Label>
+            {properties.map((p) => (
+              <div key={p.id}>
+                <Label>{p.name}</Label>
                 <Input
                   type="number"
-                  value={project.settings.relationshipDefaults[f]}
+                  value={project.settings.relationshipDefaults[p.id] ?? p.defaultValue}
                   onChange={(e) =>
-                    patchProject((p) => {
-                      p.settings.relationshipDefaults[f] = Number(e.target.value)
+                    patchProject((draft) => {
+                      draft.settings.relationshipDefaults[p.id] = Number(
+                        e.target.value,
+                      )
                     })
                   }
                 />

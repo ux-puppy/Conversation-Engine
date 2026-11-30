@@ -1,4 +1,4 @@
-import { getSessionTurns } from '../engine/context'
+import { getSessionTurns } from '../simulation/infrastructure/buildContext'
 import { currentImportance } from '../engine/memory'
 import { ensureRelationships } from '../engine/effects'
 import { resolveTopicLabel } from '../engine/topic'
@@ -8,6 +8,7 @@ import type {
   OutcomeTier,
   Project,
 } from '../schema/entities'
+import { formatIdentityForPrompt } from '../schema/characterIdentity'
 import type { GeminiContent } from './gemini'
 
 const TIER_TONE: Record<OutcomeTier, string> = {
@@ -107,7 +108,6 @@ export function buildNpcPrompt(
     .map(({ m, imp }) => `- (${imp.toFixed(1)} imp) ${m.content}`)
 
   const flagNames = relToPlayer.narrativeFlags
-    .map((id) => project.narrativeFlags.find((f) => f.id === id)?.name ?? id)
     .slice(0, 8)
 
   const npcAction = project.actions.find((a) => a.id === npcTurn.actionId)
@@ -127,8 +127,7 @@ export function buildNpcPrompt(
     '',
     'Character:',
     `- Name: ${npc.name}`,
-    npc.age != null ? `- Age: ${npc.age}` : '',
-    npc.pronouns ? `- Pronouns: ${npc.pronouns}` : '',
+    ...formatIdentityForPrompt(npc, project),
     npc.description ? `- About: ${clip(npc.description, 240)}` : '',
     '',
     'Traits:',

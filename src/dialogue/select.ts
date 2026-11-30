@@ -22,6 +22,7 @@ type SelectOptions = {
   pick?: DialoguePickContext
   evalCtx?: EvalContext
   recentTemplateIds?: string[]
+  reactionOutcome?: string
 }
 
 export function selectDialogueTemplate(
@@ -38,6 +39,7 @@ export function selectDialogueTemplate(
       : (options as SelectOptions).pick ?? {}
   const evalCtx = (options as SelectOptions).evalCtx
   const recentTemplateIds = (options as SelectOptions).recentTemplateIds ?? []
+  const reactionOutcome = (options as SelectOptions).reactionOutcome
 
   const lineRole = pick.lineRole ?? 'perform'
   const enabled = templates.filter((t) => t.enabled)
@@ -53,6 +55,10 @@ export function selectDialogueTemplate(
 
   const scoreTemplate = (t: DialogueTemplate, mode: 'strict' | 'relaxed') => {
     let score = 0
+    if (reactionOutcome && t.reactionOutcome && t.reactionOutcome !== reactionOutcome) {
+      return -999
+    }
+    if (reactionOutcome && t.reactionOutcome === reactionOutcome) score += 3
     if (t.outcomeTier === tier) score += 2
     score -= recentTemplateIds.filter((id) => id === t.id).length * 3
     score += t.tags.filter((tag) => actionTags.includes(tag)).length

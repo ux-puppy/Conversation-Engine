@@ -1,23 +1,33 @@
 import {
+  ArrowClockwise,
+  ArrowCounterClockwise,
   Books,
   Brain,
   ChatsCircle,
   ChatText,
-  Flag,
+  Cloud,
+  CloudCheck,
+  CloudSlash,
+  CircleNotch,
   Gear,
   PlayCircle,
   Scales,
   ShareNetwork,
-  TreeStructure,
   UserCircle,
+  WarningCircle,
   type Icon,
 } from '@phosphor-icons/react'
+import { Link } from 'react-router-dom'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { SimulationDock } from '../features/simulation/SimulationDock'
 import { useStore } from 'zustand'
 import { cn } from '../lib/utils'
 import { useProjectStore } from '../store/projectStore'
 import { validateProject } from '../validation/references'
 import { Button } from './ui/Button'
+import { ProjectPresetsPanel } from './ProjectPresetsPanel'
+import { SidebarPlayData } from './SidebarPlayData'
+import { ControlTooltip } from './ui/tooltip'
 
 const nav: {
   to: string
@@ -27,10 +37,7 @@ const nav: {
   { to: '/characters', label: 'Characters', Icon: UserCircle },
   { to: '/libraries', label: 'Definition Libraries', Icon: Books },
   { to: '/interactions', label: 'Interactions', Icon: ChatsCircle },
-  { to: '/rules', label: 'Conversation Rules', Icon: Scales },
   { to: '/dialogue', label: 'Dialogue Library', Icon: ChatText },
-  { to: '/narrative-flags', label: 'Narrative flags', Icon: Flag },
-  { to: '/branching', label: 'Logic tree', Icon: TreeStructure },
   { to: '/relationships', label: 'Relationships', Icon: ShareNetwork },
   { to: '/memory', label: 'Memory', Icon: Brain },
   { to: '/simulation', label: 'Simulation', Icon: PlayCircle },
@@ -41,7 +48,9 @@ const nav: {
 export function Shell() {
   const location = useLocation()
   const isSettings = location.pathname === '/settings'
+  const onSimulation = location.pathname === '/simulation'
   const project = useProjectStore((s) => s.project)
+  const showSimulationDock = !onSimulation && Boolean(project)
   const saveStatus = useProjectStore((s) => s.saveStatus)
   const pastCount = useStore(
     useProjectStore.temporal,
@@ -63,7 +72,7 @@ export function Shell() {
             Conversation Studio
           </h1>
         </div>
-        <nav className="flex flex-1 flex-col gap-0.5 p-2">
+        <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">
           {nav.map(({ to, label, Icon: NavIcon }) => (
             <NavLink
               key={to}
@@ -82,63 +91,133 @@ export function Shell() {
             </NavLink>
           ))}
         </nav>
+        <ProjectPresetsPanel variant="sidebar" />
+        <SidebarPlayData />
+        <SidebarFooter
+          saveStatus={saveStatus}
+          pastCount={pastCount}
+          futureCount={futureCount}
+          errorCount={errors.length}
+        />
       </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-3 border-b border-border px-4 py-2 text-xs">
-          <SaveIndicator status={saveStatus} />
-          <div className="flex gap-1">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={pastCount === 0}
-              onClick={() => useProjectStore.temporal.getState().undo()}
-            >
-              Undo
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={futureCount === 0}
-              onClick={() => useProjectStore.temporal.getState().redo()}
-            >
-              Redo
-            </Button>
-          </div>
-          {errors.length > 0 && (
-            <span className="ml-auto text-ce-negative">
-              {errors.length} validation issue(s) — check Settings or libraries
-            </span>
-          )}
-        </header>
-        <main
-          className={cn(
-            'flex min-h-0 flex-1 flex-col p-4',
-            isSettings
-              ? 'overflow-auto euclid-native-scroll'
-              : 'overflow-hidden',
-          )}
-        >
-          <Outlet />
-        </main>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1">
+          <main
+            className={cn(
+              'flex min-h-0 min-w-0 flex-1 flex-col p-4',
+              isSettings
+                ? 'overflow-auto euclid-native-scroll'
+                : 'overflow-hidden',
+            )}
+          >
+            <Outlet />
+          </main>
+          {showSimulationDock ? <SimulationDock /> : null}
+        </div>
       </div>
     </div>
   )
 }
 
-function SaveIndicator({ status }: { status: string }) {
-  const label =
-    status === 'saved'
+function SidebarFooter({
+  saveStatus,
+  pastCount,
+  futureCount,
+  errorCount,
+}: {
+  saveStatus: string
+  pastCount: number
+  futureCount: number
+  errorCount: number
+}) {
+  const saveLabel =
+    saveStatus === 'saved'
       ? 'Saved'
-      : status === 'saving'
+      : saveStatus === 'saving'
         ? 'Saving…'
-        : status === 'error'
+        : saveStatus === 'error'
           ? 'Save failed'
           : 'Unsaved changes'
+
+  return (
+    <div className="mt-auto shrink-0 border-t border-border px-2 py-2">
+      <div className="flex items-center justify-center gap-0.5">
+        <ControlTooltip content={saveLabel} side="top" align="center">
+          <SaveStatusIcon status={saveStatus} label={saveLabel} />
+        </ControlTooltip>
+        <ControlTooltip content="Undo" side="top" align="center">
+          <Button
+            type="button"
+            size="iconSm"
+            variant="ghost"
+            disabled={pastCount === 0}
+            aria-label="Undo"
+            onClick={() => useProjectStore.temporal.getState().undo()}
+          >
+            <ArrowCounterClockwise size={16} weight="bold" />
+          </Button>
+        </ControlTooltip>
+        <ControlTooltip content="Redo" side="top" align="center">
+          <Button
+            type="button"
+            size="iconSm"
+            variant="ghost"
+            disabled={futureCount === 0}
+            aria-label="Redo"
+            onClick={() => useProjectStore.temporal.getState().redo()}
+          >
+            <ArrowClockwise size={16} weight="bold" />
+          </Button>
+        </ControlTooltip>
+        {errorCount > 0 ? (
+          <ControlTooltip
+            content={`${errorCount} validation issue(s) — open Project Settings`}
+            side="top"
+            align="center"
+          >
+            <Link
+              to="/settings"
+              aria-label={`${errorCount} validation issues`}
+              className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg text-ce-negative hover:bg-ce-negative/10"
+            >
+              <WarningCircle size={16} weight="bold" />
+            </Link>
+          </ControlTooltip>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function SaveStatusIcon({ status, label }: { status: string; label: string }) {
   const color =
     status === 'saved'
       ? 'text-ce-positive'
       : status === 'error'
         ? 'text-ce-negative'
         : 'text-ce-warning'
-  return <span className={color}>{label}</span>
+
+  const icon =
+    status === 'saving' ? (
+      <CircleNotch size={16} weight="bold" className="animate-spin" />
+    ) : status === 'saved' ? (
+      <CloudCheck size={16} weight="bold" />
+    ) : status === 'error' ? (
+      <CloudSlash size={16} weight="bold" />
+    ) : (
+      <Cloud size={16} weight="bold" />
+    )
+
+  return (
+    <span
+      className={cn(
+        'inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg',
+        color,
+      )}
+      role="status"
+      aria-label={label}
+    >
+      {icon}
+    </span>
+  )
 }

@@ -1,11 +1,16 @@
 import { z } from 'zod'
 
-export const SubjectSchema = z.enum([
+const CORE_SUBJECTS = [
   'trait',
   'skill',
   'preference',
   'interest',
   'mood',
+  'happiness',
+  'flirtiness',
+  'anger',
+  'anxiety',
+  'playfulness',
   'energy',
   'socialBattery',
   'affinity',
@@ -20,7 +25,13 @@ export const SubjectSchema = z.enum([
   'relationshipFlag',
   'sessionAction',
   'sharedMemory',
-])
+  'identityTag',
+] as const
+
+export type CoreConditionSubject = (typeof CORE_SUBJECTS)[number]
+
+/** Core subjects plus custom feeling-stat ids from the project library. */
+export const SubjectSchema = z.union([z.enum(CORE_SUBJECTS), z.string().min(1)])
 
 export const WhoSchema = z.enum(['actor', 'target'])
 

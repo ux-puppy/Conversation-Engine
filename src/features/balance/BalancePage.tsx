@@ -115,6 +115,25 @@ export function BalancePage() {
               </div>
             ))}
           </section>
+          {Object.keys(result.reactionOutcomes).length > 0 && (
+            <section>
+              <h3 className="font-medium">Reaction outcomes</h3>
+              {Object.entries(result.reactionOutcomes).map(([id, n]) => (
+                <BarRow key={id} label={id} value={n} max={runs * maxTurns} />
+              ))}
+            </section>
+          )}
+          {Object.keys(result.availabilityCounts).length > 0 && (
+            <section>
+              <h3 className="font-medium">Availability (end of run sample)</h3>
+              {Object.entries(result.availabilityCounts).map(([id, counts]) => (
+                <div key={id} className="mt-1 text-xs">
+                  {actionName.get(id) ?? id}: available {counts.available}, risky{' '}
+                  {counts.risky}, unavailable {counts.unavailable}
+                </div>
+              ))}
+            </section>
+          )}
           <section>
             <h3 className="font-medium">Gated action unlock rate</h3>
             {Object.entries(result.unlockCounts).map(([id, n]) => (

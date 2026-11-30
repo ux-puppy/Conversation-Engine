@@ -9,9 +9,7 @@ export function MemoryPage() {
 
   if (!project) return null
 
-  const captureRules = project.rules.filter(
-    (r) => r.scope === 'memory' && r.memoryCapture,
-  )
+  const captureActions = project.actions.filter((a) => a.memoryCapture)
 
   return (
     <PageLayout>
@@ -35,16 +33,16 @@ export function MemoryPage() {
           Decay lowers effective importance; records are never deleted.
         </p>
       </div>
-      <h3 className="mb-2 text-sm font-medium">Capture rules</h3>
+      <h3 className="mb-2 text-sm font-medium">Interaction memory capture</h3>
       <ul className="mb-6 text-sm">
-        {captureRules.length === 0 ? (
+        {captureActions.length === 0 ? (
           <li className="text-muted-foreground">
-            Add rules with scope &quot;memory&quot; in Conversation Rules.
+            Configure memory capture on interactions in the Interactions editor.
           </li>
         ) : (
-          captureRules.map((r) => (
-            <li key={r.id} className="border-b border-border py-2">
-              {r.name} → {r.memoryCapture?.eventType}
+          captureActions.map((a) => (
+            <li key={a.id} className="border-b border-border py-2">
+              {a.name} → {a.memoryCapture?.eventType}
             </li>
           ))
         )}
@@ -71,7 +69,7 @@ export function MemoryPage() {
         })}
         {project.memories.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            Memories appear when memory rules match during simulation.
+            Memories appear when interactions with memory capture run in simulation.
           </p>
         )}
       </div>

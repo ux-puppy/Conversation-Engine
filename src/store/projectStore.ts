@@ -16,10 +16,12 @@ type CollectionKey =
   | 'interests'
   | 'preferences'
   | 'skills'
-  | 'categories'
+  | 'feelingStats'
+  | 'relationshipProperties'
+  | 'ageBrackets'
+  | 'genders'
+  | 'sexualAttractions'
   | 'actions'
-  | 'rules'
-  | 'narrativeFlags'
   | 'dialogueTemplates'
   | 'characters'
 
@@ -193,6 +195,11 @@ export const useProjectStore = create<ProjectState>()(
               c.skillLevels = c.skillLevels.map((t) =>
                 t.skillId === id ? { ...t, skillId: replaceId } : t,
               )
+              if (c.ageBracketId === id) c.ageBracketId = replaceId
+              if (c.genderId === id) c.genderId = replaceId
+              c.sexualPreferenceIds = (c.sexualPreferenceIds ?? []).map(
+                (pid) => (pid === id ? replaceId : pid),
+              )
             }
             for (const a of p.actions) {
               if (a.requiredSkillId === id) a.requiredSkillId = replaceId
@@ -215,6 +222,31 @@ export const useProjectStore = create<ProjectState>()(
                 (t) => t.preferenceId !== id,
               )
               c.skillLevels = c.skillLevels.filter((t) => t.skillId !== id)
+              if (c.ageBracketId === id) c.ageBracketId = undefined
+              if (c.genderId === id) c.genderId = undefined
+              c.sexualPreferenceIds = (c.sexualPreferenceIds ?? []).filter(
+                (pid) => pid !== id,
+              )
+            }
+            for (const a of p.sexualAttractions) {
+              if ((a.compatibleGenderIds ?? []).includes(id)) {
+                a.compatibleGenderIds = (a.compatibleGenderIds ?? []).filter(
+                  (gid) => gid !== id,
+                )
+              }
+            }
+          }
+          if (key === 'feelingStats') {
+            for (const c of p.characters) {
+              const emo = c.emotionalState as Record<string, number>
+              delete emo[id]
+            }
+          }
+          if (key === 'relationshipProperties') {
+            delete p.settings.relationshipDefaults[id]
+            for (const r of p.relationships) {
+              const row = r as Record<string, unknown>
+              delete row[id]
             }
           }
           // @ts-expect-error filter

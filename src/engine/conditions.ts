@@ -1,3 +1,5 @@
+import { repetitionBlockReason } from './repetition'
+import { getCharacterConversationTags } from '../schema/characterIdentity'
 import type { ConditionNode } from '../schema/conditions'
 import type {
   ActionDefinition,
@@ -40,6 +42,16 @@ function readLeafValue(
   switch (subject) {
     case 'mood':
       return c.emotionalState.mood
+    case 'happiness':
+      return c.emotionalState.happiness
+    case 'flirtiness':
+      return c.emotionalState.flirtiness
+    case 'anger':
+      return c.emotionalState.anger
+    case 'anxiety':
+      return c.emotionalState.anxiety
+    case 'playfulness':
+      return c.emotionalState.playfulness
     case 'energy':
       return c.emotionalState.energy
     case 'socialBattery':
@@ -104,8 +116,23 @@ function readLeafValue(
         (t) => t.actorId === ctx.actor.id && t.actionId === refId,
       )
     }
-    default:
+    case 'identityTag': {
+      if (!refId) return false
+      return getCharacterConversationTags(c, ctx.project).includes(refId)
+    }
+    default: {
+      const rel =
+        who === 'actor' ? ctx.relationshipAb : ctx.relationshipBa
+      if (rel) {
+        const row = rel as Record<string, number>
+        if (subject in row && typeof row[subject] === 'number') {
+          return row[subject]
+        }
+      }
+      const emo = c.emotionalState as Record<string, number>
+      if (subject in emo) return emo[subject]
       return undefined
+    }
   }
 }
 
@@ -230,14 +257,8 @@ export function evaluateEligibility(
       reasons.push('Custom eligibility conditions not met.')
     }
   }
-  const eligRules = ctx.project.rules.filter(
-    (r) => r.enabled && r.scope === 'eligibility',
-  )
-  for (const rule of eligRules) {
-    if (evaluateCondition(rule.conditions, ctx)) {
-      reasons.push(`Blocked by rule: ${rule.name}`)
-    }
-  }
+  const repeatReason = repetitionBlockReason(action, ctx)
+  if (repeatReason) reasons.push(repeatReason)
   return reasons.length === 0
     ? { eligible: true }
     : { eligible: false, reasons }

@@ -1,32 +1,35 @@
-# React + TypeScript + Vite
+# Conversation Engine
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A conversation design studio for social RPG-style simulations. Authors configure **definition libraries**, **interactions**, **dialogue**, and **relationships**, then play turns in **Simulation** or stress-test in **Balance**.
 
-Currently, two official plugins are available:
+## Runtime (schema v17)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+The simulation loop follows a modular social engine under `src/simulation/`:
 
-## React Compiler
+1. **Social context** — character, emotion, relationship state  
+2. **Interaction selection** — eligibility + suitability scoring  
+3. **Execution** — delivery score, outcome tier, dialogue (template or LLM)  
+4. **Reaction** — recipient disposition from relationship, mood, memory  
+5. **Outcome** — apply interaction effects  
+6. **State update** — characters, relationships, memories, session  
+7. **Turn order** — next speaker or end conversation  
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Use `createSimulationRuntime(project)` as the public API (Simulation, Balance, and embedders).
 
-## Expanding the Oxlint configuration
+Removed authoring surfaces: Conversation Rules, Reaction profiles, Narrative flags, Logic tree (replaced by action-level eligibility, effects, and `memoryCapture` on interactions).
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+Projects below schema **17** are replaced with a fresh starter project on load (hard break from the legacy availability/delivery/reception pipeline).
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+## Stack
+
+- React + Vite + TypeScript  
+- Zustand + Dexie (local project storage)  
+- Modular simulation in `src/simulation/`  
+
+## Commands
+
+```bash
+npm install
+npm run dev
+npm test
 ```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.

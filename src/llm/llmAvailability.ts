@@ -29,3 +29,14 @@ export function getLlmUnavailableReason(project: Project): string | null {
 export function isLlmAvailable(project: Project): boolean {
   return getLlmUnavailableReason(project) === null
 }
+
+/** Hide turn-level AI errors when the user simply has replies turned off. */
+export function shouldShowLlmTurnError(
+  error: string | undefined,
+  project?: Project,
+): boolean {
+  if (!error?.trim()) return false
+  if (error.includes('Turn on AI replies')) return false
+  if (project && !resolvedLlmSettings(project).enabled) return false
+  return true
+}

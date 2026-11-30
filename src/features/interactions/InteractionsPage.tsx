@@ -4,6 +4,8 @@ import {
   type CollectionFilterGroup,
 } from '../../components/CollectionView'
 import { conditionIsEmpty } from '../../lib/conditionTree'
+import { emotionalEffectFields } from '../../lib/emotionalFeelings'
+import { formatEffectFieldLabel } from '../../lib/effectFieldLabels'
 import { DependencyDialog } from '../../components/DependencyDialog'
 import { RuleBuilder } from '../../components/RuleBuilder'
 import { Input, Label, TextArea } from '../../components/ui/Input'
@@ -12,9 +14,16 @@ import { InspectorSelect } from '../../components/ui/inspector-select'
 import { SwitchRow } from '../../components/ui/switch-row'
 import { useDeleteWithDeps } from '../../hooks/useDeleteWithDeps'
 import { newId } from '../../schema/ids'
-import type { ActionDefinition } from '../../schema/entities'
+import {
+  ActionDefinitionSchema,
+  StateEffectSchema,
+  type ActionDefinition,
+  type Project,
+} from '../../schema/entities'
 import { narrativeEffects } from '../../lib/narrativeHelpers'
+import { TagMultiSelect } from '../../components/TagMultiSelect'
 import { PageLayout } from '../../components/PageLayout'
+import { collectProjectTagSuggestions } from '../../lib/projectTags'
 import { useProjectStore } from '../../store/projectStore'
 
 export function InteractionsPage() {
@@ -66,7 +75,7 @@ export function InteractionsPage() {
           { value: 'ends', label: 'Ends conversation' },
           { value: 'initiative', label: 'Initiative' },
           { value: 'reactive', label: 'Reactive' },
-          { value: 'gated', label: 'Has eligibility rules' },
+          { value: 'gated', label: 'Has eligibility conditions' },
         ],
         match: (item, v) => {
           if (!v) return true
@@ -91,7 +100,7 @@ export function InteractionsPage() {
         selectedId={selectedId}
         onSelect={setSelectedId}
         onAdd={() => {
-          const a: ActionDefinition = {
+          const a = ActionDefinitionSchema.parse({
             id: newId('action'),
             name: 'New action',
             description: '',
@@ -102,7 +111,7 @@ export function InteractionsPage() {
             sortOrder: items.length,
             eligibility: { type: 'group', op: 'AND', children: [] },
             endsConversation: false,
-          }
+          })
           addItem('actions', a)
           setSelectedId(a.id)
         }}
@@ -162,8 +171,12 @@ function ActionEditor({
   project: NonNullable<ReturnType<typeof useProjectStore.getState>['project']>
   onChange: (p: Partial<ActionDefinition>) => void
 }) {
+  const tagSuggestions = useMemo(
+    () => collectProjectTagSuggestions(project),
+    [project],
+  )
   return (
-    <div className="max-w-xl space-y-3">
+    <div className="w-full min-w-0 max-w-3xl space-y-5">
       <h3 className="font-medium">{action.name}</h3>
       <div>
         <Label>Name</Label>
@@ -247,95 +260,28 @@ function ActionEditor({
           })
         }
       />
-      <Label>On use: add session flags</Label>
-      <div className="flex flex-wrap gap-2">
-        {project.narrativeFlags.map((f) => {
-          const on = (action.narrative?.addSessionFlags ?? []).includes(f.id)
-          return (
-            <button
-              key={f.id}
-              type="button"
-              className={`rounded border px-2 py-0.5 text-xs ${
-                on
-                  ? 'border-accent bg-accent/20'
-                  : 'border-border text-muted-foreground'
-              }`}
-              onClick={() => {
-                const cur = action.narrative?.addSessionFlags ?? []
-                const next = on
-                  ? cur.filter((x) => x !== f.id)
-                  : [...cur, f.id]
-                onChange({
-                  narrative: narrativeEffects({
-                    ...action.narrative,
-                    addSessionFlags: next,
-                  }),
-                })
-              }}
-            >
-              {f.name}
-            </button>
-          )
-        })}
-      </div>
-      <Label>On use: add relationship flags (actor → target)</Label>
-      <div className="flex flex-wrap gap-2">
-        {project.narrativeFlags.map((f) => {
-          const on = (action.narrative?.addRelationshipFlags ?? []).includes(
-            f.id,
-          )
-          return (
-            <button
-              key={f.id}
-              type="button"
-              className={`rounded border px-2 py-0.5 text-xs ${
-                on
-                  ? 'border-accent bg-accent/20'
-                  : 'border-border text-muted-foreground'
-              }`}
-              onClick={() => {
-                const cur = action.narrative?.addRelationshipFlags ?? []
-                const next = on
-                  ? cur.filter((x) => x !== f.id)
-                  : [...cur, f.id]
-                onChange({
-                  narrative: narrativeEffects({
-                    ...action.narrative,
-                    addRelationshipFlags: next,
-                  }),
-                })
-              }}
-            >
-              {f.name}
-            </button>
-          )
-        })}
-      </div>
-      <div>
-        <Label>Tags (comma-separated)</Label>
-        <Input
-          value={action.tags.join(', ')}
-          onChange={(e) =>
-            onChange({
-              tags: e.target.value
-                .split(',')
-                .map((t) => t.trim())
-                .filter(Boolean),
-            })
-          }
-        />
-      </div>
-      <div>
-        <p className="mb-2 text-xs font-medium text-muted-foreground">Eligibility (IF)</p>
+      <TagMultiSelect
+        value={action.tags}
+        suggestions={tagSuggestions}
+        hint="Used for scoring, topics, and NPC reply matching."
+        onChange={(tags) => onChange({ tags })}
+      />
+      <section className="space-y-2">
+        <h3 className="text-sm font-semibold text-foreground">Eligibility (when)</h3>
+        <p className="text-xs text-muted-foreground">
+          Gate warm variants with Speaker → Checks → Mood → At least (see Project
+          Settings → warm greeting threshold).
+        </p>
         <RuleBuilder
           value={action.eligibility}
           project={project}
           onChange={(v) => onChange({ eligibility: v })}
         />
-      </div>
+      </section>
       <div>
         <Label>Default effects (JSON-like rows)</Label>
         <EffectsEditor
+          project={project}
           effects={action.effects}
           onChange={(effects) => onChange({ effects })}
         />
@@ -345,12 +291,18 @@ function ActionEditor({
 }
 
 function EffectsEditor({
+  project,
   effects,
   onChange,
 }: {
+  project: Project
   effects: ActionDefinition['effects']
   onChange: (e: ActionDefinition['effects']) => void
 }) {
+  const fieldOptions = emotionalEffectFields(project).map((f) => ({
+    value: f,
+    label: formatEffectFieldLabel(project, f),
+  }))
   return (
     <div className="space-y-2">
       {effects.map((eff, i) => (
@@ -370,12 +322,13 @@ function EffectsEditor({
               onChange(next)
             }}
           />
-          <Input
-            className="w-24"
+          <CompactSelect
+            className="w-36"
             value={eff.field}
-            onChange={(e) => {
+            options={fieldOptions}
+            onChange={(v) => {
               const next = [...effects]
-              next[i] = { ...eff, field: e.target.value }
+              next[i] = { ...eff, field: v }
               onChange(next)
             }}
           />
@@ -397,7 +350,11 @@ function EffectsEditor({
         onClick={() =>
           onChange([
             ...effects,
-            { who: 'target', field: 'mood', delta: 1 },
+            StateEffectSchema.parse({
+              who: 'target',
+              field: 'mood',
+              delta: 1,
+            }),
           ])
         }
       >

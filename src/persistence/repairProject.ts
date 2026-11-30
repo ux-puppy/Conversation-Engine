@@ -1,134 +1,83 @@
 import type { Project } from '../schema/entities'
-import { RETIRED_GEMINI_MODELS } from '../llm/geminiModels'
+import { migrateCharacterIdentityFields } from '../schema/characterIdentity'
+import { applyLlmRepliesEnabledPreference } from './llmEnabledPreference'
+import { ensureProjectIdentityLibraries } from './masterLibrary/buildIdentityLibraries'
+import { normalizeGeminiModelId } from '../llm/geminiModels'
 import { LlmSettingsSchema, SCHEMA_VERSION } from '../schema/entities'
-import { STARTER_IDS, buildStarterDialogue } from './starterProject'
-
-function isStarterOrigin(project: Project): boolean {
-  return (
-    project.origin === 'starter' ||
-    (project.schemaVersion < 4 &&
-      (project.id === 'project_starter' || project.name === 'Starter Project'))
-  )
-}
-
-function isMasterOrigin(project: Project): boolean {
-  return (
-    project.origin === 'master' ||
-    project.origin === 'master_lite' ||
-    project.id === 'project_master_library' ||
-    project.id === 'project_master_lite' ||
-    project.name === 'Social Simulation Master Library' ||
-    project.name === 'Master Library (Lite · tune)'
-  )
-}
-
-function migrateV2(project: Project): Project {
-  const hasRespond = project.dialogueTemplates.some(
-    (t) => t.lineRole === 'respond',
-  )
-  const needsInitiative = project.actions.some(
-    (a) =>
-      a.id === STARTER_IDS.actionGreet && !a.tags.includes('initiative'),
-  )
-  let next = { ...project }
-  if (!hasRespond && isStarterOrigin(project)) {
-    next = { ...next, dialogueTemplates: buildStarterDialogue() }
-  }
-  if (needsInitiative && isStarterOrigin(project)) {
-    next = {
-      ...next,
-      actions: next.actions.map((a) => {
-        if (
-          a.id === STARTER_IDS.actionGreet ||
-          a.id === STARTER_IDS.actionAskInterests
-        ) {
-          const tags = new Set(a.tags)
-          tags.add('initiative')
-          return { ...a, tags: [...tags] }
-        }
-        return a
-      }),
-    }
-  }
-  return next
-}
-
-function migrateV3(project: Project): Project {
-  return {
-    ...project,
-    narrativeFlags: project.narrativeFlags ?? [],
-    sessions: project.sessions.map((s) => ({
-      ...s,
-      narrative: s.narrative ?? { flags: [] },
-    })),
-    relationships: project.relationships.map((r) => ({
-      ...r,
-      narrativeFlags: r.narrativeFlags ?? [],
-    })),
-  }
-}
-
-function migrateV4(project: Project): Project {
-  const origin = isStarterOrigin(project)
-    ? 'starter'
-    : isMasterOrigin(project)
-      ? 'master'
-      : (project.origin ?? 'custom')
-  const rules = project.rules.map((r) => {
-    const scope =
-      (r as { scope: string }).scope === 'action' ? 'turn' : r.scope
-    return { ...r, scope }
-  })
-  const caps = project.settings.componentCaps
-  return {
-    ...project,
-    origin,
-    schemaVersion: 4,
-    rules,
-    settings: {
-      ...project.settings,
-      scoringPerspective: project.settings.scoringPerspective ?? 'target',
-      componentCaps: {
-        ...caps,
-        ruleModifiers: caps.ruleModifiers ?? 10,
-        memory: caps.memory ?? 6,
-      },
-    },
-    traits: project.traits.map((t) => ({
-      ...t,
-      modifiers: t.modifiers.map((m) => ({
-        ...m,
-        appliesToTags: m.appliesToTags ?? [],
-      })),
-    })),
-  }
-}
+import { normalizeEmotionalState } from '../lib/emotionalFeelings'
+import { ensureProjectFeelingStats } from './syncFeelingStats'
+import { ensureProjectSkillCategories } from './syncSkillCategories'
+import { ensureProjectRelationshipProperties } from './syncRelationshipProperties'
+import { MoodThresholdsSchema } from '../schema/entities'
+import { createStarterProject } from './starterProject'
 
 function ensureLlmSettings(project: Project): Project {
-  const raw = { ...(project.settings.llm ?? {}) }
-  const legacyModel = (raw as { model?: string }).model
-  if (legacyModel && RETIRED_GEMINI_MODELS[legacyModel]) {
-    raw.model = RETIRED_GEMINI_MODELS[legacyModel]
+  const parsed = LlmSettingsSchema.safeParse(project.settings.llm)
+  const llm = parsed.success ? parsed.data : LlmSettingsSchema.parse({})
+  const normalizedModel = normalizeGeminiModelId(llm.model)
+  if (normalizedModel !== llm.model) {
+    return {
+      ...project,
+      settings: {
+        ...project.settings,
+        llm: { ...llm, model: normalizedModel },
+      },
+    }
   }
-  const llm = LlmSettingsSchema.parse(raw)
-  return {
-    ...project,
-    settings: { ...project.settings, llm },
+  if (!parsed.success) {
+    return {
+      ...project,
+      settings: { ...project.settings, llm },
+    }
   }
+  return project
 }
 
-/** Ordered schema migrations on load. */
-export function repairLegacyProject(project: Project): Project {
-  let p = project
-  const version = p.schemaVersion ?? 1
+function repairV17(project: Project): Project {
+  let p = { ...createStarterProject(), id: project.id, name: project.name }
+  p = {
+    ...p,
+    createdAt: project.createdAt,
+    updatedAt: new Date().toISOString(),
+    origin: project.origin === 'custom' ? 'custom' : p.origin,
+  }
+  return p
+}
 
-  if (version < 2) p = migrateV2(p)
-  if (version < 3) p = migrateV3(p)
-  if (version < 4) p = migrateV4(p)
+/** Schema migrations on load. v17 is a hard break from the legacy pipeline. */
+export function repairLegacyProject(project: Project): Project {
+  const version = project.schemaVersion ?? 1
+  if (version < SCHEMA_VERSION) {
+    return repairV17(project)
+  }
+
+  let p = project
+  const libs = ensureProjectIdentityLibraries(p)
+  p = { ...p, ...libs }
+  p = ensureProjectSkillCategories(p)
+  p = ensureProjectFeelingStats(p)
+  p = ensureProjectRelationshipProperties(p)
+
+  p = {
+    ...p,
+    settings: {
+      ...p.settings,
+      moodThresholds: MoodThresholdsSchema.parse(p.settings.moodThresholds),
+    },
+    characters: p.characters.map((c) =>
+      migrateCharacterIdentityFields({
+        ...c,
+        emotionalState: normalizeEmotionalState(c.emotionalState, p),
+      }),
+    ),
+  }
+
+  p = ensureLlmSettings(p)
+  p = applyLlmRepliesEnabledPreference(p)
 
   if (p.schemaVersion < SCHEMA_VERSION) {
     p = { ...p, schemaVersion: SCHEMA_VERSION }
   }
 
-  return ensureLlmSettings(p)
+  return p
 }

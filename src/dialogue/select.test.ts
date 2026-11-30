@@ -92,7 +92,7 @@ describe('selectDialogueTemplate', () => {
         respondToActionId: STARTER_IDS.actionGreet,
       },
     )
-    expect(t?.text).toContain('hello')
+    expect(t?.text).toMatch(/hello|hey/i)
     expect(t?.respondsToActionId).toBe(STARTER_IDS.actionGreet)
   })
 })

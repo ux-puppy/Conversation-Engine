@@ -6,9 +6,16 @@ import { Input, Label, TextArea } from '../../components/ui/Input'
 import { SliderControl } from '../../components/ui/slider-control'
 import { SwitchRow } from '../../components/ui/switch-row'
 import { currentImportance } from '../../engine/memory'
-import { moodEmoji } from '../../lib/utils'
+import {
+  defaultEmotionalState,
+  enabledFeelingStats,
+  feelingStatLabel,
+} from '../../lib/emotionalFeelings'
+import { ToggleChipGroup } from '../../components/ui/toggle-chip-group'
+import { identityOptionsForPicker } from '../../schema/characterIdentity'
+import { CharacterGalleryCard } from './CharacterGalleryCard'
 import { newId } from '../../schema/ids'
-import type { Character } from '../../schema/entities'
+import { CharacterSchema, type Character } from '../../schema/entities'
 import { PageLayout, PageScroll } from '../../components/PageLayout'
 import { OverlayScrollArea } from '../../components/ui/overlay-scroll-area'
 import { useProjectStore } from '../../store/projectStore'
@@ -35,7 +42,7 @@ export function CharactersPage() {
   if (!project) return null
 
   function addCharacter() {
-    const c: Character = {
+    const c = CharacterSchema.parse({
       id: newId('char'),
       name: 'New character',
       description: '',
@@ -43,9 +50,11 @@ export function CharactersPage() {
       interestValues: [],
       socialPreferenceValues: [],
       skillLevels: [],
-      emotionalState: { mood: 0, energy: 80, socialBattery: 80 },
+      sexualPreferenceIds: [],
+      resources: {},
+      emotionalState: defaultEmotionalState(project ?? undefined),
       status: 'active',
-    }
+    })
     addItem('characters', c)
     navigate(`/characters/${c.id}`)
   }
@@ -125,39 +134,7 @@ export function CharactersPage() {
                 },
               ]}
             >
-              <Link
-                to={`/characters/${c.id}`}
-                className="block rounded-lg border border-border bg-panel p-4 hover:border-foreground/30"
-              >
-                <div className="flex items-start gap-3">
-                  <div
-                    className="flex h-12 w-12 items-center justify-center rounded-full bg-panel-elevated text-xl"
-                    aria-hidden
-                  >
-                    {c.avatarRef ?? c.name.slice(0, 1)}
-                  </div>
-                  <div>
-                    <h3 className="font-medium">{c.name}</h3>
-                    <p className="text-xs text-muted-foreground">
-                      {c.age != null ? `${c.age} · ` : ''}
-                      {c.status === 'archived' ? 'Archived' : 'Active'}
-                    </p>
-                    <p className="mt-1 text-xs">
-                      Mood {moodEmoji(c.emotionalState.mood)}{' '}
-                      {c.emotionalState.mood}
-                    </p>
-                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                      {c.traitAssignments
-                        .map((t) =>
-                          project.traits.find((x) => x.id === t.traitId)?.name,
-                        )
-                        .filter(Boolean)
-                        .slice(0, 3)
-                        .join(' · ') || 'No traits'}
-                    </p>
-                  </div>
-                </div>
-              </Link>
+              <CharacterGalleryCard character={c} project={project} />
             </ItemContextMenu>
           ))}
         </div>
@@ -360,28 +337,46 @@ export function CharacterEditorPage() {
                   onChange={(e) => patch({ name: e.target.value })}
                 />
               </div>
-              <div className="flex gap-2">
-                <div className="flex-1">
-                  <Label>Age</Label>
-                  <Input
-                    type="number"
-                    value={draft.age ?? ''}
-                    onChange={(e) =>
-                      patch({
-                        age: e.target.value
-                          ? Number(e.target.value)
-                          : undefined,
-                      })
-                    }
-                  />
-                </div>
-                <div className="flex-1">
-                  <Label>Gender</Label>
-                  <Input
-                    value={draft.gender ?? ''}
-                    onChange={(e) => patch({ gender: e.target.value })}
-                  />
-                </div>
+              <div>
+                <Label>Age bracket</Label>
+                <ToggleChipGroup
+                  className="mt-1.5"
+                  options={identityOptionsForPicker(project.ageBrackets)}
+                  value={draft.ageBracketId}
+                  onChange={(next) =>
+                    patch({
+                      ageBracketId: next as string | undefined,
+                      age: undefined,
+                    })
+                  }
+                />
+              </div>
+              <div>
+                <Label>Gender</Label>
+                <ToggleChipGroup
+                  className="mt-1.5"
+                  options={identityOptionsForPicker(project.genders)}
+                  value={draft.genderId}
+                  onChange={(next) =>
+                    patch({ genderId: next as string | undefined })
+                  }
+                />
+              </div>
+              <div>
+                <Label>Sexual preference</Label>
+                <p className="mb-1 text-[11px] text-muted-foreground">
+                  Options from Definition Libraries → Sexual preference.
+                </p>
+                <ToggleChipGroup
+                  multiple
+                  options={identityOptionsForPicker(project.sexualAttractions)}
+                  value={draft.sexualPreferenceIds}
+                  onChange={(next) =>
+                    patch({
+                      sexualPreferenceIds: (next ?? []) as string[],
+                    })
+                  }
+                />
               </div>
               <div>
                 <Label>Pronouns</Label>
@@ -486,18 +481,28 @@ export function CharacterEditorPage() {
             />
           )}
           {section === 'Emotional State' && (
-            <div className="space-y-3 max-w-xs">
-              {(['mood', 'energy', 'socialBattery'] as const).map((f) => (
-                <div key={f}>
-                  <Label>{f}</Label>
+            <div className="space-y-3 max-w-md">
+              <p className="text-xs text-muted-foreground">
+                Feeling stats use −100…100 (negative pole ← → positive pole).
+                Overall mood still gates warm greetings in Project Settings.
+              </p>
+              {enabledFeelingStats(project).map((stat) => (
+                <div key={stat.id}>
+                  <Label>{feelingStatLabel(stat)}</Label>
                   <Input
                     type="number"
-                    value={draft.emotionalState[f]}
+                    min={stat.kind === 'vital' ? 0 : -100}
+                    max={100}
+                    value={
+                      (draft.emotionalState as Record<string, number>)[
+                        stat.id
+                      ] ?? 0
+                    }
                     onChange={(e) =>
                       patch({
                         emotionalState: {
                           ...draft.emotionalState,
-                          [f]: Number(e.target.value),
+                          [stat.id]: Number(e.target.value),
                         },
                       })
                     }

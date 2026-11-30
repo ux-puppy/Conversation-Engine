@@ -1,45 +1,25 @@
+import { STARTER_IDS } from './starterIds'
 import type { Project } from '../schema/entities'
 import { SCHEMA_VERSION } from '../schema/entities'
-import { memoryCapture, narrativeEffects } from '../lib/narrativeHelpers'
+import { mergeDialoguePopulation } from '../dialogue/populateBranches'
+import { enrichStarterActionsForReplies } from './starterConversationTags'
+import { narrativeEffects } from '../lib/narrativeHelpers'
+import { defaultLlmRepliesEnabled } from './llmEnabledPreference'
+import { buildIdentityLibraries } from './masterLibrary/buildIdentityLibraries'
+import { buildDefaultFeelingStats } from './buildDefaultFeelingStats'
+import { buildDefaultRelationshipProperties } from './buildDefaultRelationshipProperties'
+import {
+  SKILL_CATEGORY_IDS,
+  buildDefaultSkillCategories,
+} from './masterLibrary/buildSkillCategories'
 
 const now = () => new Date().toISOString()
 
-/** Fixed IDs for starter content so docs and tests stay stable */
-export const STARTER_IDS = {
-  catSocial: 'cat_social',
-  catPlayful: 'cat_playful',
-  traitWitty: 'trait_witty',
-  traitShy: 'trait_shy',
-  traitWarm: 'trait_warm',
-  skillHumour: 'skill_humour',
-  skillEmpathy: 'skill_empathy',
-  prefHumour: 'pref_humour',
-  prefDeepTalk: 'pref_deep_talk',
-  interestMusic: 'interest_music',
-  interestGames: 'interest_games',
-  actionGreet: 'action_greet',
-  actionJoke: 'action_tell_joke',
-  actionCompliment: 'action_compliment',
-  actionAskInterests: 'action_ask_interests',
-  actionShareFeeling: 'action_share_feeling',
-  actionDisagree: 'action_disagree',
-  actionFlirt: 'action_flirt',
-  actionTalkInstruments: 'action_talk_instruments',
-  actionAskPiece: 'action_ask_piece',
-  actionProposeCollab: 'action_propose_collab',
-  actionEnd: 'action_end',
-  actionTalkAbout: 'action_talk_about',
-  nflagMusicThread: 'nflag_music_thread',
-  nflagMusicBond: 'nflag_music_bond',
-  nflagCollabActive: 'nflag_collab_active',
-  charAlex: 'char_alex',
-  charJordan: 'char_jordan',
-  charSam: 'char_sam',
-} as const
+export { STARTER_IDS } from './starterIds'
 
 export function createStarterProject(): Project {
   const t = now()
-  return {
+  const base: Project = {
     id: 'project_starter',
     name: 'Starter Project',
     origin: 'starter' as const,
@@ -47,6 +27,7 @@ export function createStarterProject(): Project {
     createdAt: t,
     updatedAt: t,
     settings: {
+      moodThresholds: { warmGreeting: 15 },
       tierThresholds: {
         negativeMax: 34,
         neutralMax: 64,
@@ -62,13 +43,15 @@ export function createStarterProject(): Project {
         ruleModifiers: 10,
         memory: 6,
         randomVariance: 3,
+        deliveryBonus: 12,
+        riskPenalty: 15,
       },
       deterministicMode: false,
       scoringPerspective: 'target',
       relationshipDefaults: { affinity: 0, trust: 25, familiarity: 15 },
       memoryDecayPerDay: 0.05,
       llm: {
-        enabled: true,
+        enabled: defaultLlmRepliesEnabled(),
         model: 'gemini-3.8-flash',
         temperature: 0.9,
         maxOutputTokens: 120,
@@ -290,52 +273,120 @@ export function createStarterProject(): Project {
       { id: 'pref_flirting', name: 'Flirting', description: 'Open to romantic signals.', scaleMin: -3, scaleMax: 3, enabled: true, sortOrder: 3 },
       { id: 'pref_directness', name: 'Directness', description: 'Appreciates honesty even when blunt.', scaleMin: -3, scaleMax: 3, enabled: true, sortOrder: 4 },
     ],
+    feelingStats: buildDefaultFeelingStats(),
+    relationshipProperties: buildDefaultRelationshipProperties(),
+    skillCategories: buildDefaultSkillCategories(),
     skills: [
-      { id: STARTER_IDS.skillHumour, name: 'Humour', description: 'Delivery of jokes.', scaleMin: 0, scaleMax: 5, enabled: true, sortOrder: 0 },
-      { id: STARTER_IDS.skillEmpathy, name: 'Empathy', description: 'Reading emotions.', scaleMin: 0, scaleMax: 5, enabled: true, sortOrder: 1 },
-      { id: 'skill_charisma', name: 'Charisma', description: 'General social charm.', scaleMin: 0, scaleMax: 5, enabled: true, sortOrder: 2 },
-      { id: 'skill_listening', name: 'Listening', description: 'Active listening.', scaleMin: 0, scaleMax: 5, enabled: true, sortOrder: 3 },
-      { id: 'skill_debate', name: 'Debate', description: 'Arguing a point.', scaleMin: 0, scaleMax: 5, enabled: true, sortOrder: 4 },
-      { id: 'skill_storytelling', name: 'Storytelling', description: 'Engaging narratives.', scaleMin: 0, scaleMax: 5, enabled: true, sortOrder: 5 },
-    ],
-    narrativeFlags: [
       {
-        id: STARTER_IDS.nflagMusicThread,
-        name: 'Music thread',
-        description: 'This chat has touched on instruments.',
+        id: STARTER_IDS.skillHumour,
+        name: 'Humour',
+        description: 'Delivery of jokes.',
+        categoryId: SKILL_CATEGORY_IDS.social,
+        scaleMin: 0,
+        scaleMax: 5,
         enabled: true,
         sortOrder: 0,
       },
       {
-        id: STARTER_IDS.nflagMusicBond,
-        name: 'Music bond',
-        description: 'They have bonded over music before.',
+        id: STARTER_IDS.skillEmpathy,
+        name: 'Empathy',
+        description: 'Reading emotions.',
+        categoryId: SKILL_CATEGORY_IDS.emotional,
+        scaleMin: 0,
+        scaleMax: 5,
         enabled: true,
         sortOrder: 1,
       },
       {
-        id: STARTER_IDS.nflagCollabActive,
-        name: 'Collab active',
-        description: 'Agreed to work on a piece together.',
+        id: 'skill_charisma',
+        name: 'Charisma',
+        description: 'General social charm.',
+        categoryId: SKILL_CATEGORY_IDS.social,
+        scaleMin: 0,
+        scaleMax: 5,
         enabled: true,
         sortOrder: 2,
       },
-    ],
-    actions: [
       {
-        id: STARTER_IDS.actionGreet,
-        name: 'Greet',
-        description: 'A friendly hello.',
+        id: 'skill_listening',
+        name: 'Listening',
+        description: 'Active listening.',
+        categoryId: SKILL_CATEGORY_IDS.communication,
+        scaleMin: 0,
+        scaleMax: 5,
+        enabled: true,
+        sortOrder: 3,
+      },
+      {
+        id: 'skill_debate',
+        name: 'Debate',
+        description: 'Arguing a point.',
+        categoryId: SKILL_CATEGORY_IDS.mind,
+        scaleMin: 0,
+        scaleMax: 5,
+        enabled: true,
+        sortOrder: 4,
+      },
+      {
+        id: 'skill_storytelling',
+        name: 'Storytelling',
+        description: 'Engaging narratives.',
+        categoryId: SKILL_CATEGORY_IDS.communication,
+        scaleMin: 0,
+        scaleMax: 5,
+        enabled: true,
+        sortOrder: 5,
+      },
+    ],
+    ...buildIdentityLibraries(),
+    actions: enrichStarterActionsForReplies([
+      {
+        id: STARTER_IDS.actionGreetFlat,
+        name: 'Greet (flat)',
+        description: 'A muted hello when you are not feeling up to warmth.',
         categoryId: STARTER_IDS.catSocial,
-        tags: ['social', 'initiative'],
-        baseScore: 5,
+        tags: ['social', 'initiative', 'starting', 'greet', 'greet_flat'],
+        baseScore: 2,
         effects: [
-          { who: 'target', field: 'mood', delta: 2 },
-          { who: 'relationship_ab', field: 'familiarity', delta: 3 },
+          { who: 'target', field: 'mood', delta: -2 },
+          { who: 'target', field: 'happiness', delta: -3 },
+          { who: 'actor', field: 'mood', delta: -1 },
+          { who: 'relationship_ab', field: 'familiarity', delta: 1 },
         ],
         enabled: true,
         sortOrder: 0,
         eligibility: { type: 'group', op: 'AND', children: [] },
+        endsConversation: false,
+      },
+      {
+        id: STARTER_IDS.actionGreetWarm,
+        name: 'Greet warmly',
+        description: 'A bright hello (requires decent mood).',
+        categoryId: STARTER_IDS.catSocial,
+        tags: ['social', 'initiative', 'starting', 'greet', 'greet_warm'],
+        baseScore: 6,
+        effects: [
+          { who: 'target', field: 'mood', delta: 4 },
+          { who: 'target', field: 'happiness', delta: 5 },
+          { who: 'actor', field: 'mood', delta: 2 },
+          { who: 'actor', field: 'happiness', delta: 3 },
+          { who: 'relationship_ab', field: 'familiarity', delta: 4 },
+        ],
+        enabled: true,
+        sortOrder: 0.5,
+        eligibility: {
+          type: 'group',
+          op: 'AND',
+          children: [
+            {
+              type: 'leaf',
+              who: 'actor',
+              subject: 'mood',
+              comparator: 'gte',
+              value: 15,
+            },
+          ],
+        },
         endsConversation: false,
       },
       {
@@ -444,6 +495,8 @@ export function createStarterProject(): Project {
         baseScore: -4,
         effects: [
           { who: 'target', field: 'mood', delta: -3 },
+          { who: 'target', field: 'anger', delta: 6 },
+          { who: 'actor', field: 'anger', delta: 3 },
           { who: 'relationship_ab', field: 'affinity', delta: -2 },
         ],
         enabled: true,
@@ -475,6 +528,8 @@ export function createStarterProject(): Project {
         effects: [
           { who: 'relationship_ab', field: 'affinity', delta: 5 },
           { who: 'target', field: 'mood', delta: 2 },
+          { who: 'actor', field: 'flirtiness', delta: 4 },
+          { who: 'target', field: 'flirtiness', delta: 3 },
         ],
         enabled: true,
         sortOrder: 6,
@@ -626,435 +681,7 @@ export function createStarterProject(): Project {
         endsConversation: true,
         eligibility: { type: 'group', op: 'AND', children: [] },
       },
-    ],
-    rules: [
-      {
-        id: 'rule_shy_joke',
-        name: 'Shy target dislikes jokes',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'target',
-              subject: 'trait',
-              refId: STARTER_IDS.traitShy,
-              comparator: 'has',
-              value: true,
-            },
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'currentAction',
-              comparator: 'eq',
-              value: STARTER_IDS.actionJoke,
-            },
-          ],
-        },
-        scoreModifiers: [{ component: 'traitRuleModifiers', amount: -8 }],
-        effects: [],
-        priority: 10,
-        scope: 'turn',
-        enabled: true,
-      },
-      {
-        id: 'rule_warm_greet',
-        name: 'Warm target likes greetings',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'target',
-              subject: 'trait',
-              refId: STARTER_IDS.traitWarm,
-              comparator: 'has',
-              value: true,
-            },
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'currentAction',
-              comparator: 'eq',
-              value: STARTER_IDS.actionGreet,
-            },
-          ],
-        },
-        scoreModifiers: [{ component: 'traitRuleModifiers', amount: 4 }],
-        effects: [{ who: 'target', field: 'mood', delta: 2 }],
-        priority: 5,
-        scope: 'turn',
-        enabled: true,
-      },
-      {
-        id: 'rule_curious_ask',
-        name: 'Curious target opens up when asked',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'target',
-              subject: 'trait',
-              refId: 'trait_curious',
-              comparator: 'has',
-              value: true,
-            },
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'currentAction',
-              comparator: 'eq',
-              value: STARTER_IDS.actionAskInterests,
-            },
-          ],
-        },
-        scoreModifiers: [{ component: 'traitRuleModifiers', amount: 5 }],
-        effects: [{ who: 'relationship_ab', field: 'trust', delta: 2 }],
-        priority: 5,
-        scope: 'turn',
-        enabled: true,
-      },
-      {
-        id: 'rule_low_trust_share',
-        name: 'Low trust dampens emotional openness',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'target',
-              subject: 'trust',
-              comparator: 'lt',
-              value: 30,
-            },
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'currentAction',
-              comparator: 'eq',
-              value: STARTER_IDS.actionShareFeeling,
-            },
-          ],
-        },
-        scoreModifiers: [{ component: 'relationshipContext', amount: -6 }],
-        effects: [],
-        priority: 8,
-        scope: 'turn',
-        enabled: true,
-      },
-      {
-        id: 'rule_high_humour_skill',
-        name: 'Skilled comedian on jokes',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'skill',
-              refId: STARTER_IDS.skillHumour,
-              comparator: 'gte',
-              value: 4,
-            },
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'currentAction',
-              comparator: 'eq',
-              value: STARTER_IDS.actionJoke,
-            },
-          ],
-        },
-        scoreModifiers: [{ component: 'relevantSkill', amount: 5 }],
-        effects: [],
-        priority: 6,
-        scope: 'turn',
-        enabled: true,
-      },
-      {
-        id: 'rule_blunt_disagree',
-        name: 'Blunt disagreement stings more',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'trait',
-              refId: 'trait_blunt',
-              comparator: 'has',
-              value: true,
-            },
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'currentAction',
-              comparator: 'eq',
-              value: STARTER_IDS.actionDisagree,
-            },
-          ],
-        },
-        scoreModifiers: [{ component: 'traitRuleModifiers', amount: -3 }],
-        effects: [{ who: 'target', field: 'mood', delta: -2 }],
-        priority: 7,
-        scope: 'turn',
-        enabled: true,
-      },
-      {
-        id: 'rule_romantic_flirt',
-        name: 'Romantic target enjoys flirting',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'target',
-              subject: 'trait',
-              refId: 'trait_romantic',
-              comparator: 'has',
-              value: true,
-            },
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'currentAction',
-              comparator: 'eq',
-              value: STARTER_IDS.actionFlirt,
-            },
-          ],
-        },
-        scoreModifiers: [{ component: 'traitRuleModifiers', amount: 4 }],
-        effects: [{ who: 'relationship_ab', field: 'affinity', delta: 3 }],
-        priority: 6,
-        scope: 'turn',
-        enabled: true,
-      },
-      {
-        id: 'rule_tired_target',
-        name: 'Tired target less receptive',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'target',
-              subject: 'energy',
-              comparator: 'lt',
-              value: 35,
-            },
-          ],
-        },
-        scoreModifiers: [{ component: 'emotionalState', amount: -4 }],
-        effects: [],
-        priority: 7,
-        scope: 'turn',
-        enabled: true,
-      },
-      {
-        id: 'rule_block_low_trust_share',
-        name: 'Block sharing when trust is very low',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'target',
-              subject: 'trust',
-              comparator: 'lt',
-              value: 25,
-            },
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'currentAction',
-              comparator: 'eq',
-              value: STARTER_IDS.actionShareFeeling,
-            },
-          ],
-        },
-        scoreModifiers: [],
-        effects: [],
-        priority: 12,
-        scope: 'eligibility',
-        enabled: true,
-      },
-      {
-        id: 'rule_block_early_flirt',
-        name: 'Block flirt when barely acquainted',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'familiarity',
-              comparator: 'lt',
-              value: 15,
-            },
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'currentAction',
-              comparator: 'eq',
-              value: STARTER_IDS.actionFlirt,
-            },
-          ],
-        },
-        scoreModifiers: [],
-        effects: [],
-        priority: 11,
-        scope: 'eligibility',
-        enabled: true,
-      },
-      {
-        id: 'rule_music_warm',
-        name: 'Warm when the topic is music',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'topicInterest',
-              refId: STARTER_IDS.interestMusic,
-              comparator: 'eq',
-              value: STARTER_IDS.interestMusic,
-            },
-            {
-              type: 'leaf',
-              who: 'target',
-              subject: 'trait',
-              refId: STARTER_IDS.traitWarm,
-              comparator: 'has',
-              value: true,
-            },
-          ],
-        },
-        scoreModifiers: [{ component: 'traitRuleModifiers', amount: 3 }],
-        effects: [],
-        priority: 5,
-        scope: 'turn',
-        enabled: true,
-      },
-      {
-        id: 'rule_memory_music_collab',
-        name: 'Remember agreeing to collaborate',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'currentAction',
-              comparator: 'eq',
-              value: STARTER_IDS.actionProposeCollab,
-            },
-          ],
-        },
-        scoreModifiers: [],
-        effects: [],
-        priority: 2,
-        scope: 'memory',
-        enabled: true,
-        memoryCapture: memoryCapture({
-          eventType: 'music_bond',
-          contentTemplate:
-            '{target_name} and {actor_name} agreed to work on something around {topic}.',
-          importance: 8,
-          sentiment: 2,
-        }),
-      },
-      {
-        id: 'rule_memory_awkward',
-        name: 'Remember awkward moments',
-        conditions: { type: 'group', op: 'AND', children: [] },
-        scoreModifiers: [],
-        effects: [],
-        priority: 1,
-        scope: 'memory',
-        enabled: true,
-        memoryCapture: memoryCapture({
-          eventType: 'awkward',
-          contentTemplate:
-            '{actor_name} said something that landed awkwardly with {target_name}.',
-          importance: 6,
-          sentiment: -2,
-          tiers: ['negative'],
-          owner: 'target',
-        }),
-      },
-      {
-        id: 'rule_block_tired_collab',
-        name: 'Too tired to agree to collab',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'target',
-              subject: 'energy',
-              comparator: 'lt',
-              value: 20,
-            },
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'currentAction',
-              comparator: 'eq',
-              value: STARTER_IDS.actionProposeCollab,
-            },
-          ],
-        },
-        scoreModifiers: [],
-        effects: [],
-        priority: 13,
-        scope: 'eligibility',
-        enabled: true,
-      },
-      {
-        id: 'rule_memory_big_moment',
-        name: 'Remember very positive moments',
-        conditions: {
-          type: 'group',
-          op: 'AND',
-          children: [
-            {
-              type: 'leaf',
-              who: 'actor',
-              subject: 'currentAction',
-              comparator: 'neq',
-              value: STARTER_IDS.actionEnd,
-            },
-          ],
-        },
-        scoreModifiers: [],
-        effects: [],
-        priority: 1,
-        scope: 'memory',
-        enabled: true,
-        memoryCapture: memoryCapture({
-          eventType: 'highlight',
-          contentTemplate:
-            '{actor_name} made a strong positive impression on {target_name}.',
-          importance: 7,
-          sentiment: 2,
-        }),
-      },
-    ],
+    ]),
     dialogueTemplates: buildStarterDialogue(),
     characters: [
       {
@@ -1082,7 +709,16 @@ export function createStarterProject(): Project {
           { skillId: STARTER_IDS.skillEmpathy, level: 3 },
           { skillId: 'skill_charisma', level: 4 },
         ],
-        emotionalState: { mood: 15, energy: 85, socialBattery: 90 },
+        emotionalState: {
+          mood: 15,
+          happiness: 25,
+          flirtiness: 10,
+          anger: -5,
+          anxiety: -8,
+          playfulness: 20,
+          energy: 85,
+          socialBattery: 90,
+        },
         status: 'active',
       },
       {
@@ -1109,7 +745,16 @@ export function createStarterProject(): Project {
           { skillId: 'skill_listening', level: 5 },
           { skillId: STARTER_IDS.skillEmpathy, level: 4 },
         ],
-        emotionalState: { mood: 0, energy: 60, socialBattery: 50 },
+        emotionalState: {
+          mood: 0,
+          happiness: -5,
+          flirtiness: -15,
+          anger: 0,
+          anxiety: 12,
+          playfulness: -10,
+          energy: 60,
+          socialBattery: 50,
+        },
         status: 'active',
       },
       {
@@ -1135,7 +780,16 @@ export function createStarterProject(): Project {
           { skillId: STARTER_IDS.skillHumour, level: 3 },
           { skillId: 'skill_storytelling', level: 4 },
         ],
-        emotionalState: { mood: 10, energy: 75, socialBattery: 70 },
+        emotionalState: {
+          mood: 10,
+          happiness: 8,
+          flirtiness: 5,
+          anger: 15,
+          anxiety: 5,
+          playfulness: 12,
+          energy: 75,
+          socialBattery: 70,
+        },
         status: 'active',
       },
     ],
@@ -1199,6 +853,11 @@ export function createStarterProject(): Project {
     sessions: [],
     turns: [],
   }
+  return mergeDialoguePopulation(base, {
+    gaps: true,
+    reactions: true,
+    deep: true,
+  })
 }
 
 export function buildStarterDialogue() {
@@ -1209,7 +868,16 @@ export function buildStarterDialogue() {
 
   const perform: { id: string; lines: [string, string, string, string] }[] = [
     {
-      id: STARTER_IDS.actionGreet,
+      id: STARTER_IDS.actionGreetFlat,
+      lines: [
+        '…Hey.',
+        'Hi, {target_name}.',
+        'Oh—hello.',
+        'Hey. Uh—nice to see you, {target_name}.',
+      ],
+    },
+    {
+      id: STARTER_IDS.actionGreetWarm,
       lines: [
         'Oh—hello, {target_name}.',
         'Hey, {target_name}! Good to see you.',
@@ -1326,6 +994,8 @@ export function buildStarterDialogue() {
         actionId: a.id,
         outcomeTier: tier,
         lineRole: 'perform',
+        branchSlotId: `perf:${a.id}:${tier}:any:plain`,
+        variantLabel: tier,
         tags: [],
         enabled: true,
         sortOrder: sort++,
@@ -1339,12 +1009,30 @@ export function buildStarterDialogue() {
     lines: [string, string, string, string]
   }[] = [
     {
-      to: STARTER_IDS.actionGreet,
+      to: STARTER_IDS.actionGreetFlat,
+      lines: [
+        '…Yeah. Hi.',
+        'Oh. Hey.',
+        'Hi. You okay?',
+        'Hey—rough day?',
+      ],
+    },
+    {
+      to: STARTER_IDS.actionGreetWarm,
       lines: [
         'Hi. I\'m a bit swamped right now.',
-        'Oh—hello, {target_name}.',
+        'Oh—hello, {actor_name}.',
         'Good to see you too!',
         'Hey! I was just thinking about you.',
+      ],
+    },
+    {
+      to: STARTER_IDS.actionTalkAbout,
+      lines: [
+        'Oh—{topic}? Sure, I guess.',
+        'Yeah, {topic} has been on my mind too.',
+        'I would love to dig into {topic} with you.',
+        'Finally—someone who wants to talk {topic} properly.',
       ],
     },
     {
@@ -1438,6 +1126,8 @@ export function buildStarterDialogue() {
         outcomeTier: tier,
         lineRole: 'respond',
         respondsToActionId: r.to,
+        branchSlotId: `resp:${r.to}:any:${tier}:any:plain`,
+        variantLabel: tier,
         tags: [],
         enabled: true,
         sortOrder: sort++,
@@ -1516,6 +1206,8 @@ export function buildStarterDialogue() {
     outcomeTier: 'neutral' as const,
     lineRole: 'respond' as const,
     respondsToActionId: STARTER_IDS.actionJoke,
+    branchSlotId: `resp:${STARTER_IDS.actionJoke}:any:neutral:any:cond`,
+    variantLabel: 'Shy (conditional branch)',
     conditions: {
       type: 'group' as const,
       op: 'AND' as const,

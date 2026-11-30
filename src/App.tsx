@@ -10,10 +10,7 @@ import { InteractionsPage } from './features/interactions/InteractionsPage'
 import { LibrariesPage } from './features/libraries/LibrariesPage'
 import { MemoryPage } from './features/memory/MemoryPage'
 import { RelationshipsPage } from './features/relationships/RelationshipsPage'
-import { RulesPage } from './features/rules/RulesPage'
 import { SettingsPage } from './features/settings/SettingsPage'
-import { BranchingPage } from './features/branching/BranchingPage'
-import { NarrativeFlagsPage } from './features/narrative/NarrativeFlagsPage'
 import { BalancePage } from './features/balance/BalancePage'
 import { SimulationPage } from './features/simulation/SimulationPage'
 import { loadActiveProject, saveProject } from './persistence/db'
@@ -59,10 +56,7 @@ function Bootstrap() {
           <Route path="/characters/:id" element={<CharacterEditorPage />} />
           <Route path="/libraries" element={<LibrariesPage />} />
           <Route path="/interactions" element={<InteractionsPage />} />
-          <Route path="/rules" element={<RulesPage />} />
           <Route path="/dialogue" element={<DialoguePage />} />
-          <Route path="/narrative-flags" element={<NarrativeFlagsPage />} />
-          <Route path="/branching" element={<BranchingPage />} />
           <Route path="/relationships" element={<RelationshipsPage />} />
           <Route path="/memory" element={<MemoryPage />} />
           <Route path="/simulation" element={<SimulationPage />} />

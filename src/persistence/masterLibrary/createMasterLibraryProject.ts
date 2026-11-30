@@ -5,14 +5,18 @@ import {
   buildInterests,
   buildPreferences,
   buildSkills,
+  buildSkillCategories,
   buildTopicCategories,
   buildTraits,
 } from './buildLibraries'
 import { buildActions } from './buildActions'
-import { buildNarrativeFlags } from './buildFlags'
 import { buildMasterDialogue } from './buildDialogue'
-import { buildRules } from './buildRules'
 import { buildCharacters, buildRelationships } from './buildCharacters'
+import { defaultLlmRepliesEnabled } from '../llmEnabledPreference'
+import { buildIdentityLibraries } from './buildIdentityLibraries'
+import { applyGreetMoodVariants } from '../greetMoodVariants'
+import { buildDefaultFeelingStats } from '../buildDefaultFeelingStats'
+import { buildDefaultRelationshipProperties } from '../buildDefaultRelationshipProperties'
 
 const now = () => new Date().toISOString()
 
@@ -23,16 +27,16 @@ export function createMasterLibraryProject(): Project {
   const interests = buildInterests(topicCategories)
   const traits = buildTraits()
   const preferences = buildPreferences()
+  const skillCategories = buildSkillCategories()
   const skills = buildSkills()
-  const narrativeFlags = buildNarrativeFlags()
   const actions = buildActions()
-  const rules = buildRules()
   const dialogueTemplates = buildMasterDialogue(actions)
   const characters = buildCharacters()
   const relationships = buildRelationships(characters)
+  const identityLibraries = buildIdentityLibraries()
   const t = now()
 
-  return {
+  return applyGreetMoodVariants({
     id: 'project_master_library',
     name: 'Social Simulation Master Library',
     origin: 'master',
@@ -40,6 +44,7 @@ export function createMasterLibraryProject(): Project {
     createdAt: t,
     updatedAt: t,
     settings: {
+      moodThresholds: { warmGreeting: 15 },
       tierThresholds: {
         negativeMax: 34,
         neutralMax: 64,
@@ -55,13 +60,15 @@ export function createMasterLibraryProject(): Project {
         ruleModifiers: 10,
         memory: 6,
         randomVariance: 3,
+        deliveryBonus: 12,
+        riskPenalty: 15,
       },
       deterministicMode: false,
       scoringPerspective: 'target',
       relationshipDefaults: { affinity: 0, trust: 25, familiarity: 15 },
       memoryDecayPerDay: 0.05,
       llm: {
-        enabled: true,
+        enabled: defaultLlmRepliesEnabled(),
         model: 'gemini-3.8-flash',
         temperature: 0.9,
         maxOutputTokens: 120,
@@ -74,14 +81,16 @@ export function createMasterLibraryProject(): Project {
     interests,
     preferences,
     skills,
-    narrativeFlags,
+    skillCategories,
+    feelingStats: buildDefaultFeelingStats(),
+    relationshipProperties: buildDefaultRelationshipProperties(),
+    ...identityLibraries,
     actions,
-    rules,
     dialogueTemplates,
     characters,
     relationships,
     memories: [],
     sessions: [],
     turns: [],
-  }
+  })
 }

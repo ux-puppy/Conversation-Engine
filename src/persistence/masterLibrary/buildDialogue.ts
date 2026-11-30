@@ -70,6 +70,12 @@ const GROUP_LINES: Record<string, TierLines> = {
 
 const HANDTUNED: Record<string, TierLines> = {
   action_say_hello: [
+    '…Hi.',
+    'Hey. {target_name}.',
+    'Oh—hello, I guess.',
+    'Hi, {target_name}. Sorry, long day.',
+  ],
+  action_say_hello_warm: [
     'Oh—hello, {target_name}.',
     'Hey, {target_name}! Good to see you.',
     'Hi there, {target_name}.',

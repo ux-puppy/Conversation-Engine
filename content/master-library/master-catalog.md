@@ -1774,6 +1774,13 @@ These are the selectable definitions that influence conversations.
 - Assertiveness
 - Diplomacy
 - Deception detection
+- Cooking
+- Baking
+- Playing guitar
+- Playing piano
+- Singing
+- Gardening
+- Photography
 
 ## **15. Content library management**
 

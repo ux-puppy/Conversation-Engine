@@ -14,16 +14,15 @@ import {
   testGeminiConnection,
 } from '../../llm/generateNpcLine'
 import { exportProjectJson, parseImportedJson } from '../../persistence/importExport'
+import { patchLlmRepliesEnabled } from '../../persistence/llmEnabledPreference'
 import { validateProject } from '../../validation/references'
+import { ProjectPresetsPanel } from '../../components/ProjectPresetsPanel'
 import { useProjectStore } from '../../store/projectStore'
 
 export function SettingsPage() {
   const project = useProjectStore((s) => s.project)
   const patchProject = useProjectStore((s) => s.patchProject)
   const setProject = useProjectStore((s) => s.setProject)
-  const resetToStarter = useProjectStore((s) => s.resetToStarter)
-  const resetToMasterLibrary = useProjectStore((s) => s.resetToMasterLibrary)
-  const resetToMasterLite = useProjectStore((s) => s.resetToMasterLite)
   const persist = useProjectStore((s) => s.persist)
   const saveStatus = useProjectStore((s) => s.saveStatus)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -107,6 +106,27 @@ export function SettingsPage() {
             />
           </div>
         ))}
+      </section>
+      <section className="space-y-2 border-t border-border pt-4">
+        <h3 className="text-sm font-medium">Feeling (mood) gates</h3>
+        <p className="text-xs text-muted-foreground">
+          Speaker mood must reach this level to use warm greeting variants.
+        </p>
+        <div>
+          <Label>Warm greeting threshold</Label>
+          <Input
+            type="number"
+            value={project.settings.moodThresholds?.warmGreeting ?? 15}
+            onChange={(e) =>
+              patchProject((p) => {
+                if (!p.settings.moodThresholds) {
+                  p.settings.moodThresholds = { warmGreeting: 15 }
+                }
+                p.settings.moodThresholds.warmGreeting = Number(e.target.value)
+              })
+            }
+          />
+        </div>
       </section>
       <section className="space-y-2 border-t border-border pt-4">
         <h3 className="text-sm font-medium">Component score caps</h3>
@@ -200,9 +220,7 @@ export function SettingsPage() {
           label="Enabled"
           checked={project.settings.llm.enabled}
           onCheckedChange={(checked) =>
-            patchProject((p) => {
-              p.settings.llm.enabled = checked
-            })
+            patchLlmRepliesEnabled(patchProject, checked)
           }
         />
         <div>
@@ -280,53 +298,7 @@ export function SettingsPage() {
           ) : null}
         </div>
       </section>
-      <section className="space-y-2 border-t border-border pt-4">
-        <h3 className="text-sm font-medium">Project presets</h3>
-        <p className="text-xs text-muted-foreground">
-          Replace all project content with a built-in catalog. Your project name
-          is kept; everything else is overwritten.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            onClick={() => {
-              if (
-                confirm(
-                  'Load Social Simulation Master Library? This replaces all definitions, rules, dialogue, and characters.',
-                )
-              ) {
-                resetToMasterLibrary()
-              }
-            }}
-          >
-            Load Master Library
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              if (
-                confirm(
-                  'Load Master Library (Lite)? ~20% of catalog content for easier tuning.',
-                )
-              ) {
-                resetToMasterLite()
-              }
-            }}
-          >
-            Load Master Library (Lite)
-          </Button>
-          <Button
-            variant="danger"
-            onClick={() => {
-              if (confirm('Reset entire project to starter content?')) {
-                resetToStarter()
-              }
-            }}
-          >
-            Reset to starter project
-          </Button>
-        </div>
-      </section>
+      <ProjectPresetsPanel variant="page" />
       <section className="flex flex-wrap gap-2 border-t border-border pt-4">
         <Button onClick={() => void persist()}>Save now</Button>
         <Button variant="secondary" onClick={exportJson}>

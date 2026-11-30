@@ -1,10 +1,13 @@
 import type { z } from 'zod'
-import type { NarrativeEffectsSchema, RuleDefinition } from '../schema/entities'
+import type {
+  ActionMemoryCaptureSchema,
+  NarrativeEffectsSchema,
+} from '../schema/entities'
 
 export type NarrativeEffects = NonNullable<
   z.infer<typeof NarrativeEffectsSchema>
 >
-export type MemoryCapture = NonNullable<RuleDefinition['memoryCapture']>
+export type MemoryCapture = z.infer<typeof ActionMemoryCaptureSchema>
 
 export function narrativeEffects(
   patch: Partial<NarrativeEffects> = {},

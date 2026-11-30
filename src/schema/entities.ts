@@ -1,12 +1,38 @@
 import { z } from 'zod'
 import { ConditionNodeSchema } from './conditions'
+import {
+  EffectResolutionSimpleSchema,
+  InteractionSelectionResultSchema,
+  OutcomeTierSchema,
+  TurnDialogueResultSchema,
+  TurnExecutionResultSchema,
+  TurnReactionResultSchema,
+  TurnResolutionResultSchema,
+} from './turn'
 
-export const OutcomeTierSchema = z.enum([
-  'negative',
-  'neutral',
-  'positive',
-  'very_positive',
+export { OutcomeTierSchema }
+
+export const RepetitionPolicySchema = z.enum([
+  'none',
+  'diminishing',
+  'cooldown',
+  'rule_only',
 ])
+
+export const SessionRepetitionSchema = z.object({
+  actionCounts: z.record(z.string(), z.number()).default({}),
+  topicCounts: z.record(z.string(), z.number()).default({}),
+  lastReactionByAction: z.record(z.string(), z.string()).default({}),
+})
+
+export const ActionMemoryCaptureSchema = z.object({
+  eventType: z.string(),
+  contentTemplate: z.string(),
+  importance: z.number().min(0).max(10).default(5),
+  sentiment: z.number().min(-3).max(3).default(0),
+  tiers: z.array(OutcomeTierSchema).default(['very_positive']),
+  owner: z.enum(['target', 'actor', 'both']).default('target'),
+})
 
 export const CategoryDefinitionSchema = z.object({
   id: z.string(),
@@ -14,6 +40,13 @@ export const CategoryDefinitionSchema = z.object({
   description: z.string().optional().default(''),
   sortOrder: z.number().default(0),
 })
+
+export const TraitBehaviourRoleSchema = z.enum([
+  'actor_delivery',
+  'recipient_reception',
+  'npc_action_preference',
+  'reaction_expression',
+])
 
 export const TraitDefinitionSchema = z.object({
   id: z.string(),
@@ -30,6 +63,8 @@ export const TraitDefinitionSchema = z.object({
       }),
     )
     .default([]),
+  behaviourRoles: z.array(TraitBehaviourRoleSchema).optional(),
+  strengthCurve: z.enum(['linear']).optional(),
   enabled: z.boolean().default(true),
   sortOrder: z.number().default(0),
 })
@@ -40,6 +75,8 @@ export const InterestDefinitionSchema = z.object({
   description: z.string().default(''),
   categoryId: z.string().optional(),
   tags: z.array(z.string()).default([]),
+  valence: z.enum(['like', 'dislike', 'neutral']).optional(),
+  repetitionSensitivity: z.number().min(0).max(1).optional(),
   enabled: z.boolean().default(true),
   sortOrder: z.number().default(0),
 })
@@ -51,6 +88,17 @@ export const PreferenceDefinitionSchema = z.object({
   categoryId: z.string().optional(),
   scaleMin: z.number().default(-3),
   scaleMax: z.number().default(3),
+  requirementMode: z
+    .enum(['modifier', 'hard_gate', 'soft_threshold'])
+    .optional(),
+  enabled: z.boolean().default(true),
+  sortOrder: z.number().default(0),
+})
+
+export const SkillCategoryDefinitionSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().default(''),
   enabled: z.boolean().default(true),
   sortOrder: z.number().default(0),
 })
@@ -59,11 +107,57 @@ export const SkillDefinitionSchema = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string().default(''),
+  /** Skill category from Definition Libraries → Skill categories. */
   categoryId: z.string().optional(),
   scaleMin: z.number().default(0),
   scaleMax: z.number().default(5),
+  applicableActionTags: z.array(z.string()).optional(),
+  deliveryMaxBonus: z.number().optional(),
+  minEffectiveLevel: z.number().optional(),
   enabled: z.boolean().default(true),
   sortOrder: z.number().default(0),
+})
+
+export const FeelingStatKindSchema = z.enum(['bipolar', 'vital'])
+
+export const FeelingStatDefinitionSchema = z.object({
+  /** Field key on character.emotionalState, in effects, and in rule subjects. */
+  id: z.string().min(1),
+  name: z.string(),
+  description: z.string().default(''),
+  kind: FeelingStatKindSchema,
+  negativeLabel: z.string().optional(),
+  positiveLabel: z.string().optional(),
+  enabled: z.boolean().default(true),
+  sortOrder: z.number().default(0),
+  builtin: z.boolean().default(false),
+  baselineValue: z.number().optional(),
+  decayPolicy: z
+    .enum(['none', 'flat_toward_baseline', 'percentage_toward_baseline'])
+    .optional(),
+  decayRatePerDay: z.number().optional(),
+  decayGraceDays: z.number().optional(),
+})
+
+export const RelationshipPropertyKindSchema = FeelingStatKindSchema
+
+export const RelationshipPropertyDefinitionSchema = z.object({
+  /** Field key on directed relationships, effects (relationship_ab/ba), and rule subjects. */
+  id: z.string().min(1),
+  name: z.string(),
+  description: z.string().default(''),
+  kind: RelationshipPropertyKindSchema,
+  negativeLabel: z.string().optional(),
+  positiveLabel: z.string().optional(),
+  defaultValue: z.number().default(0),
+  enabled: z.boolean().default(true),
+  sortOrder: z.number().default(0),
+  builtin: z.boolean().default(false),
+  decayPolicy: z
+    .enum(['none', 'flat_toward_baseline', 'percentage_toward_baseline'])
+    .optional(),
+  decayRatePerDay: z.number().optional(),
+  decayGraceDays: z.number().optional(),
 })
 
 export const EffectWhoSchema = z.enum([
@@ -77,17 +171,20 @@ export const StateEffectSchema = z.object({
   who: EffectWhoSchema,
   field: z.string(),
   delta: z.number(),
+  baseDelta: z.number().optional(),
+  modifiersEnabled: z.boolean().optional(),
+  reactionOutcome: z.string().optional(),
+  outcomeTiers: z.array(OutcomeTierSchema).optional(),
 })
 
-export const ScoreModifierSchema = z.object({
-  component: z.string(),
-  amount: z.number(),
-})
-
-export const NarrativeFlagDefinitionSchema = z.object({
+export const IdentityOptionDefinitionSchema = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string().default(''),
+  /** Tag on actions and conditions (e.g. age_adult, gender_female). */
+  conversationTag: z.string().min(1),
+  /** For sexual-attraction options: which gender option IDs this counts as. */
+  compatibleGenderIds: z.array(z.string()).optional(),
   enabled: z.boolean().default(true),
   sortOrder: z.number().default(0),
 })
@@ -133,30 +230,9 @@ export const ActionDefinitionSchema = z.object({
   enabled: z.boolean().default(true),
   sortOrder: z.number().default(0),
   endsConversation: z.boolean().default(false),
-})
-
-export const RuleScopeSchema = z.enum(['turn', 'memory', 'eligibility'])
-
-export const RuleDefinitionSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  conditions: ConditionNodeSchema,
-  scoreModifiers: z.array(ScoreModifierSchema).default([]),
-  effects: z.array(StateEffectSchema).default([]),
-  narrativeEffects: NarrativeEffectsSchema,
-  priority: z.number().default(0),
-  scope: RuleScopeSchema.default('turn'),
-  enabled: z.boolean().default(true),
-  memoryCapture: z
-    .object({
-      eventType: z.string(),
-      contentTemplate: z.string(),
-      importance: z.number().min(0).max(10).default(5),
-      sentiment: z.number().min(-3).max(3).default(0),
-      tiers: z.array(OutcomeTierSchema).default(['very_positive']),
-      owner: z.enum(['target', 'actor', 'both']).default('target'),
-    })
-    .optional(),
+  repetitionPolicy: RepetitionPolicySchema.optional(),
+  repetitionCooldownTurns: z.number().min(0).optional(),
+  memoryCapture: ActionMemoryCaptureSchema.optional(),
 })
 
 export const DialogueLineRoleSchema = z.enum(['perform', 'respond'])
@@ -173,8 +249,14 @@ export const DialogueTemplateSchema = z.object({
   tags: z.array(z.string()).default([]),
   enabled: z.boolean().default(true),
   sortOrder: z.number().default(0),
-  isFallback: z.boolean().default(false),
+  isFallback: z.boolean().optional(),
   conditions: ConditionNodeSchema.optional(),
+  reactionOutcome: z.string().optional(),
+  /** Groups competing variants the runtime picks among (same slot). */
+  branchSlotId: z.string().optional(),
+  /** Short label in the branch tree (e.g. "Shy recipient", "After good delivery"). */
+  variantLabel: z.string().optional(),
+  templateEffectAdjustments: z.array(StateEffectSchema).optional(),
 })
 
 export const TraitAssignmentSchema = z.object({
@@ -198,19 +280,39 @@ export const SkillLevelSchema = z.object({
 })
 
 export const EmotionalStateSchema = z.object({
+  /** Overall feeling; used for warm-greet gating and scoring. */
   mood: z.number().min(-100).max(100).default(0),
+  /** Sad (−) ↔ happy (+). */
+  happiness: z.number().min(-100).max(100).default(0),
+  /** Reserved (−) ↔ flirty (+). */
+  flirtiness: z.number().min(-100).max(100).default(0),
+  /** Calm (−) ↔ angry (+). */
+  anger: z.number().min(-100).max(100).default(0),
+  /** Calm (−) ↔ anxious (+). */
+  anxiety: z.number().min(-100).max(100).default(0),
+  /** Serious (−) ↔ playful (+). */
+  playfulness: z.number().min(-100).max(100).default(0),
   energy: z.number().min(0).max(100).default(80),
   socialBattery: z.number().min(0).max(100).default(80),
-})
+}).catchall(z.number())
 
 export const CharacterStatusSchema = z.enum(['active', 'archived'])
 
 export const CharacterSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** @deprecated migrated to ageBracketId */
   age: z.number().min(0).optional(),
+  /** @deprecated enum slug; migrated to ageBracketId */
+  ageBracket: z.string().optional(),
+  ageBracketId: z.string().optional(),
+  /** @deprecated enum; migrated to genderId */
   gender: z.string().optional(),
+  genderId: z.string().optional(),
   pronouns: z.string().optional(),
+  /** @deprecated enum slugs; migrated to sexualPreferenceIds */
+  sexualPreferences: z.array(z.string()).optional(),
+  sexualPreferenceIds: z.array(z.string()).optional(),
   description: z.string().default(''),
   avatarRef: z.string().optional(),
   traitAssignments: z.array(TraitAssignmentSchema).default([]),
@@ -219,25 +321,34 @@ export const CharacterSchema = z.object({
   skillLevels: z.array(SkillLevelSchema).default([]),
   emotionalState: EmotionalStateSchema.default({
     mood: 0,
+    happiness: 0,
+    flirtiness: 0,
+    anger: 0,
+    anxiety: 0,
+    playfulness: 0,
     energy: 80,
     socialBattery: 80,
   }),
+  resources: z.record(z.string(), z.number()).optional(),
   status: CharacterStatusSchema.default('active'),
 })
 
-export const RelationshipSchema = z.object({
-  id: z.string(),
-  sourceCharacterId: z.string(),
-  targetCharacterId: z.string(),
-  affinity: z.number().min(-100).max(100).default(0),
-  trust: z.number().min(0).max(100).default(20),
-  familiarity: z.number().min(0).max(100).default(10),
-  narrativeFlags: z.array(z.string()).default([]),
-})
+export const RelationshipSchema = z
+  .object({
+    id: z.string(),
+    sourceCharacterId: z.string(),
+    targetCharacterId: z.string(),
+    affinity: z.number().min(-100).max(100).default(0),
+    trust: z.number().min(0).max(100).default(20),
+    familiarity: z.number().min(0).max(100).default(10),
+    narrativeFlags: z.array(z.string()).default([]),
+  })
+  .passthrough()
 
 export const SessionNarrativeSchema = z.object({
   topicInterestId: z.string().optional(),
   flags: z.array(z.string()).default([]),
+  repetition: SessionRepetitionSchema.optional(),
 })
 
 export const TierThresholdsSchema = z.object({
@@ -256,10 +367,12 @@ export const ComponentCapsSchema = z.object({
   ruleModifiers: z.number().default(10),
   memory: z.number().default(6),
   randomVariance: z.number().default(3),
+  deliveryBonus: z.number().default(12),
+  riskPenalty: z.number().default(15),
 })
 
 export const LlmSettingsSchema = z.object({
-  enabled: z.boolean().default(true),
+  enabled: z.boolean().default(false),
   model: z.string().default('gemini-3.8-flash'),
   temperature: z.number().min(0).max(2).default(0.9),
   maxOutputTokens: z.number().default(256),
@@ -269,7 +382,13 @@ export const LlmSettingsSchema = z.object({
 
 export const DialogueSourceSchema = z.enum(['template', 'llm', 'llm_pending'])
 
+export const MoodThresholdsSchema = z.object({
+  /** Actor mood must be at least this to use warm greeting variants. */
+  warmGreeting: z.number().min(-100).max(100).default(15),
+})
+
 export const ProjectSettingsSchema = z.object({
+  moodThresholds: MoodThresholdsSchema.default({ warmGreeting: 15 }),
   tierThresholds: TierThresholdsSchema.default({
     negativeMax: 34,
     neutralMax: 64,
@@ -285,6 +404,8 @@ export const ProjectSettingsSchema = z.object({
     ruleModifiers: 10,
     memory: 6,
     randomVariance: 3,
+    deliveryBonus: 12,
+    riskPenalty: 15,
   }),
   deterministicMode: z.boolean().default(false),
   scoringPerspective: z
@@ -296,10 +417,11 @@ export const ProjectSettingsSchema = z.object({
       trust: z.number().default(20),
       familiarity: z.number().default(10),
     })
+    .catchall(z.number())
     .default({ affinity: 0, trust: 20, familiarity: 10 }),
   memoryDecayPerDay: z.number().min(0).max(1).default(0.05),
   llm: LlmSettingsSchema.default({
-    enabled: true,
+    enabled: false,
     model: 'gemini-3.8-flash',
     temperature: 0.9,
     maxOutputTokens: 256,
@@ -333,10 +455,15 @@ export const ConversationTurnSchema = z.object({
   targetId: z.string(),
   actionId: z.string(),
   topicInterestId: z.string().optional(),
+  /** @deprecated use execution.score */
   score: z.number(),
+  /** @deprecated use execution.outcomeTier */
   outcomeTier: OutcomeTierSchema,
+  /** @deprecated use dialogue */
   dialogueTemplateId: z.string().optional(),
+  /** @deprecated use dialogue.rendered */
   renderedDialogue: z.string(),
+  /** @deprecated use execution.breakdown */
   scoreBreakdown: z.array(
     z.object({
       component: z.string(),
@@ -344,7 +471,6 @@ export const ConversationTurnSchema = z.object({
       detail: z.string().optional(),
     }),
   ),
-  matchedRuleIds: z.array(z.string()).default([]),
   stateChanges: z.array(
     z.object({
       who: z.string(),
@@ -357,6 +483,12 @@ export const ConversationTurnSchema = z.object({
   dialogueSource: DialogueSourceSchema.optional(),
   templateDialogue: z.string().optional(),
   llmError: z.string().optional(),
+  selection: InteractionSelectionResultSchema.optional(),
+  execution: TurnExecutionResultSchema.optional(),
+  reaction: TurnReactionResultSchema.optional(),
+  resolution: TurnResolutionResultSchema.optional(),
+  dialogue: TurnDialogueResultSchema.optional(),
+  effectResolutions: z.array(EffectResolutionSimpleSchema).optional(),
 })
 
 export const ConversationSessionSchema = z.object({
@@ -370,7 +502,7 @@ export const ConversationSessionSchema = z.object({
   narrative: SessionNarrativeSchema.default({ flags: [] }),
 })
 
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 17
 
 export const ProjectOriginSchema = z.enum([
   'starter',
@@ -390,9 +522,15 @@ export const ProjectSchema = z.object({
   interests: z.array(InterestDefinitionSchema).default([]),
   preferences: z.array(PreferenceDefinitionSchema).default([]),
   skills: z.array(SkillDefinitionSchema).default([]),
+  skillCategories: z.array(SkillCategoryDefinitionSchema).default([]),
+  feelingStats: z.array(FeelingStatDefinitionSchema).default([]),
+  relationshipProperties: z
+    .array(RelationshipPropertyDefinitionSchema)
+    .default([]),
+  ageBrackets: z.array(IdentityOptionDefinitionSchema).default([]),
+  genders: z.array(IdentityOptionDefinitionSchema).default([]),
+  sexualAttractions: z.array(IdentityOptionDefinitionSchema).default([]),
   actions: z.array(ActionDefinitionSchema).default([]),
-  rules: z.array(RuleDefinitionSchema).default([]),
-  narrativeFlags: z.array(NarrativeFlagDefinitionSchema).default([]),
   dialogueTemplates: z.array(DialogueTemplateSchema).default([]),
   characters: z.array(CharacterSchema).default([]),
   relationships: z.array(RelationshipSchema).default([]),
@@ -405,13 +543,20 @@ export const ProjectSchema = z.object({
 
 export type Project = z.infer<typeof ProjectSchema>
 export type Character = z.infer<typeof CharacterSchema>
-export type TraitDefinition = z.infer<typeof TraitDefinitionSchema>
-export type ActionDefinition = z.infer<typeof ActionDefinitionSchema>
-export type NarrativeFlagDefinition = z.infer<
-  typeof NarrativeFlagDefinitionSchema
+export type EmotionalState = z.infer<typeof EmotionalStateSchema>
+export type IdentityOptionDefinition = z.infer<
+  typeof IdentityOptionDefinitionSchema
 >
+export type TraitDefinition = z.infer<typeof TraitDefinitionSchema>
+export type FeelingStatDefinition = z.infer<typeof FeelingStatDefinitionSchema>
+export type RelationshipPropertyDefinition = z.infer<
+  typeof RelationshipPropertyDefinitionSchema
+>
+export type SkillCategoryDefinition = z.infer<
+  typeof SkillCategoryDefinitionSchema
+>
+export type ActionDefinition = z.infer<typeof ActionDefinitionSchema>
 export type SessionNarrative = z.infer<typeof SessionNarrativeSchema>
-export type RuleDefinition = z.infer<typeof RuleDefinitionSchema>
 export type DialogueTemplate = z.infer<typeof DialogueTemplateSchema>
 export type Relationship = z.infer<typeof RelationshipSchema>
 export type ConversationSession = z.infer<typeof ConversationSessionSchema>
