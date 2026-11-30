@@ -1,0 +1,11 @@
+export type CollectionKey =
+  | 'traits'
+  | 'interests'
+  | 'preferences'
+  | 'skills'
+  | 'categories'
+  | 'actions'
+  | 'rules'
+  | 'narrativeFlags'
+  | 'dialogueTemplates'
+  | 'characters'
