@@ -97,9 +97,9 @@ export function SimulationPage() {
 
           <aside className="rounded-lg border border-border bg-panel p-3 text-sm text-muted-foreground">
             <p>
-              Choose who you are, then start with you or them speaking first.
-              Empty picks become random active characters. Each of your moves gets
-              an automatic reply unless they opened the chat.
+              Choose who you are, then start a chat. Use Step turn or Auto-play;
+              the planner picks dialogue acts and retrieves lines. Manual action
+              overrides your next turn only.
             </p>
           </aside>
         </div>

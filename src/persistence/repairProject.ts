@@ -1,7 +1,7 @@
 import type { Project } from '../schema/entities'
 import { migrateCharacterIdentityFields } from '../schema/characterIdentity'
 import { applyLlmRepliesEnabledPreference } from './llmEnabledPreference'
-import { ensureProjectIdentityLibraries } from './masterLibrary/buildIdentityLibraries'
+import { ensureProjectIdentityLibraries } from './defaults/buildIdentityLibraries'
 import { normalizeGeminiModelId } from '../llm/geminiModels'
 import { LlmSettingsSchema, SCHEMA_VERSION } from '../schema/entities'
 import { normalizeEmotionalState } from '../lib/emotionalFeelings'
@@ -33,7 +33,7 @@ function ensureLlmSettings(project: Project): Project {
   return project
 }
 
-function repairV17(project: Project): Project {
+function repairHardBreak(project: Project): Project {
   let p = { ...createStarterProject(), id: project.id, name: project.name }
   p = {
     ...p,
@@ -44,11 +44,11 @@ function repairV17(project: Project): Project {
   return p
 }
 
-/** Schema migrations on load. v17 is a hard break from the legacy pipeline. */
+/** Schema migrations on load. v18 is a hard break to planner-driven dialogue. */
 export function repairLegacyProject(project: Project): Project {
   const version = project.schemaVersion ?? 1
   if (version < SCHEMA_VERSION) {
-    return repairV17(project)
+    return repairHardBreak(project)
   }
 
   let p = project

@@ -5,13 +5,7 @@ import type {
   MemoryRecord,
   Project,
 } from '../../schema/entities'
-import { inferDialoguePick } from '../../dialogue/conversationFlow'
-import {
-  renderDialogue,
-  selectDialogueTemplate,
-  type DialoguePickContext,
-} from '../../dialogue/select'
-import { applyActionNarrative, defaultSessionNarrative } from '../../engine/narrative'
+import { applyActNarrative, defaultSessionNarrative } from '../../engine/narrative'
 import { resolveTopicLabel } from '../../engine/topic'
 import {
   ensureRelationships,
@@ -20,26 +14,24 @@ import {
 import { mulberry32, seedFromSession } from '../../engine/rng'
 import { updateSessionRepetition } from '../../engine/repetition'
 import { buildContext } from '../infrastructure/buildContext'
-import { getInteraction } from '../interactions/database'
-import {
-  evaluateInteraction,
-  isInteractionAllowed,
-} from '../interactions/evaluator'
-import { computeExecutionScore } from '../interactions/executionScore'
+import { getDialogueAct } from '../acts/database'
+import { computeExecutionScore } from '../acts/executionScore'
 import { evaluateReaction } from '../reaction/evaluate'
 import { resolveOutcome } from '../outcome/resolve'
-import { captureMemoriesFromAction } from '../memory/capture'
+import { captureMemoriesFromAct } from '../memory/capture'
 import type { SimulationEventBus } from '../infrastructure/eventBus'
+import { planTurn, type PlanTurnOptions } from '../../planner/planTurn'
+import { retrieveDialogueLine, renderDialogue } from '../../dialogue/retrieve'
+import { validateLine } from '../../dialogue/validateLine'
 
 export type ProcessTurnInput = {
   project: Project
   session: ConversationSession
   actorId: string
   targetId: string
-  actionId: string
   turnIndex: number
   topicInterestId?: string
-  dialoguePick?: DialoguePickContext
+  planOptions?: PlanTurnOptions
   bus?: SimulationEventBus
 }
 
@@ -62,20 +54,18 @@ export function processTurn(input: ProcessTurnInput): ProcessTurnResult {
     session,
     actorId,
     targetId,
-    actionId,
     turnIndex,
     topicInterestId,
-    dialoguePick,
+    planOptions,
     bus,
   } = input
 
-  const action = getInteraction(project, actionId)
   const actor = project.characters.find((c) => c.id === actorId)
   const target = project.characters.find((c) => c.id === targetId)
-  if (!action || !actor || !target) {
+  if (!actor || !target) {
     return {
       ok: false,
-      selection: { status: 'blocked', reasons: ['Invalid participants or action.'] },
+      selection: { status: 'blocked', reasons: ['Invalid participants.'] },
     }
   }
 
@@ -84,7 +74,8 @@ export function processTurn(input: ProcessTurnInput): ProcessTurnResult {
     narrative: {
       ...defaultSessionNarrative(),
       ...session.narrative,
-      repetition: session.narrative?.repetition ?? defaultSessionNarrative().repetition,
+      repetition:
+        session.narrative?.repetition ?? defaultSessionNarrative().repetition,
     },
   }
   if (topicInterestId) {
@@ -94,41 +85,48 @@ export function processTurn(input: ProcessTurnInput): ProcessTurnResult {
     }
   }
 
-  const topicLabel = resolveTopicLabel(project, workingSession, action)
   const ctx = buildContext({
     project,
     session: workingSession,
     actorId,
     targetId,
-    currentActionId: actionId,
-    topic: topicLabel,
   })
 
-  const evaluated = evaluateInteraction(project, action, ctx, turnIndex)
-  if (!isInteractionAllowed(evaluated)) {
+  const plan = planTurn(project, workingSession, ctx, turnIndex, planOptions)
+  const act = getDialogueAct(project, plan.dialogueActId)
+  if (!act) {
     return {
       ok: false,
-      selection: {
-        status: 'blocked',
-        reasons: evaluated.selection.reasons.length
-          ? evaluated.selection.reasons
-          : ['Interaction blocked.'],
-      },
+      selection: { status: 'blocked', reasons: ['Planner chose unknown act.'] },
     }
   }
 
-  const riskPenalty =
-    evaluated.selection.status === 'discouraged' ? 8 : 0
+  const topicLabel = resolveTopicLabel(project, workingSession, act)
+  const ctxWithTopic = buildContext({
+    project,
+    session: workingSession,
+    actorId,
+    targetId,
+    currentDialogueActId: act.id,
+    topic: topicLabel,
+  })
+
   const execution = computeExecutionScore(
     project,
-    ctx,
-    action,
+    ctxWithTopic,
+    act,
     turnIndex,
     session.id,
-    riskPenalty,
+    0,
   )
 
-  const reaction = evaluateReaction(project, action, ctx, execution.score)
+  const reaction = evaluateReaction(
+    project,
+    act,
+    ctxWithTopic,
+    execution.score,
+    { intent: act.intent, topics: [], tones: [plan.tone ?? 'neutral'] },
+  )
 
   const { ab, ba } = ensureRelationships(project, actorId, targetId)
   const state: MutableConversationState = {
@@ -140,52 +138,78 @@ export function processTurn(input: ProcessTurnInput): ProcessTurnResult {
 
   const resolution = resolveOutcome(
     project,
-    action,
+    act,
     execution.outcomeTier,
     reaction,
     state,
-    ctx,
+    ctxWithTopic,
   )
 
-  const pick = inferDialoguePick(project, workingSession, actorId, dialoguePick)
   const rngPick = mulberry32(seedFromSession(session.id, turnIndex + 1000))
-  const template = selectDialogueTemplate(
-    project.dialogueTemplates,
-    actionId,
+  const retrieved = retrieveDialogueLine(
+    project,
+    ctxWithTopic,
+    plan,
     execution.outcomeTier,
-    action.tags,
+    ctxWithTopic.recentLineIds,
     rngPick,
-    {
-      pick,
-      evalCtx: ctx,
-      recentTemplateIds: ctx.recentTemplateIds,
-      reactionOutcome: reaction.outcome,
-    },
-  )
-  const rendered = renderDialogue(template?.text ?? '…', {
-    actorName: ctx.actor.name,
-    targetName: ctx.target.name,
-    topic: ctx.topic,
-  })
-
-  let narrativePatch = applyActionNarrative(
-    workingSession,
-    state.relationshipAb,
-    action,
-  )
-  state.relationshipAb = narrativePatch.relationshipAb
-  workingSession = narrativePatch.session
-  workingSession = updateSessionRepetition(
-    workingSession,
-    action,
     reaction.outcome,
   )
 
-  const memories = captureMemoriesFromAction(
+  const line = retrieved?.line
+  if (!line) {
+    return {
+      ok: false,
+      selection: { status: 'blocked', reasons: ['No suitable dialogue line.'] },
+    }
+  }
+
+  const lineError = validateLine(line, ctxWithTopic, act.id)
+  if (lineError) {
+    return {
+      ok: false,
+      selection: { status: 'blocked', reasons: [lineError] },
+    }
+  }
+
+  const rendered = renderDialogue(line.text, {
+    actorName: ctx.actor.name,
+    targetName: ctx.target.name,
+    topic: ctxWithTopic.topic,
+  })
+
+  let narrativePatch = applyActNarrative(
+    workingSession,
+    state.relationshipAb,
+    act,
+  )
+  state.relationshipAb = narrativePatch.relationshipAb
+  workingSession = {
+    ...narrativePatch.session,
+    narrative: {
+      ...narrativePatch.session.narrative,
+      lastSpeakerId: actorId,
+      topicInterestId: plan.topicId ?? topicInterestId,
+      engagement: Math.min(
+        100,
+        (workingSession.narrative?.engagement ?? 50) + 4,
+      ),
+      atmosphere: plan.tone,
+    },
+  }
+  workingSession = updateSessionRepetition(
+    workingSession,
+    act,
+    line,
+    reaction.outcome,
+    plan.intent,
+  )
+
+  const memories = captureMemoriesFromAct(
     project,
-    action,
+    act,
     execution.outcomeTier,
-    ctx,
+    ctxWithTopic,
   )
 
   const turn: ConversationTurn = {
@@ -193,24 +217,39 @@ export function processTurn(input: ProcessTurnInput): ProcessTurnResult {
     sessionId: session.id,
     actorId,
     targetId,
-    actionId,
-    topicInterestId,
+    dialogueActId: act.id,
+    dialogueLineId: line.id,
+    interpretedIntent: act.intent,
+    planner: {
+      dialogueActId: plan.dialogueActId,
+      intent: plan.intent,
+      topicId: plan.topicId,
+      tone: plan.tone,
+      decision: plan.decision,
+      candidateLineIds: retrieved.candidates.map((c) => c.lineId),
+    },
+    topicInterestId: plan.topicId ?? topicInterestId,
     score: execution.score,
     outcomeTier: execution.outcomeTier,
-    dialogueTemplateId: template?.id,
+    dialogueTemplateId: line.id,
     renderedDialogue: rendered,
     scoreBreakdown: execution.breakdown,
     stateChanges: resolution.stateChanges,
     timestamp: new Date().toISOString(),
     selection: {
-      ...evaluated.selection,
-      chosenId: actionId,
+      status: 'available',
+      reasons: [],
+      chosenId: act.id,
+      rankedCandidates: plan.rankedActIds.map((r) => ({
+        actionId: r.dialogueActId,
+        score: r.score,
+      })),
     },
     execution,
     reaction,
     resolution,
     dialogue: {
-      templateId: template?.id,
+      templateId: line.id,
       rendered,
       source: 'template',
     },
@@ -220,7 +259,7 @@ export function processTurn(input: ProcessTurnInput): ProcessTurnResult {
   bus?.emit('interaction.performed', {
     sessionId: session.id,
     turnId: turn.id,
-    actionId,
+    actionId: act.id,
   })
   bus?.emit('reaction.resolved', {
     sessionId: session.id,
@@ -231,6 +270,14 @@ export function processTurn(input: ProcessTurnInput): ProcessTurnResult {
     bus?.emit('memory.recorded', { memoryId: m.id, ownerId: m.ownerCharacterId })
   }
   bus?.emit('state.updated', { sessionId: session.id, turnId: turn.id })
+
+  if (plan.decision === 'end' || act.endsConversation) {
+    workingSession = {
+      ...workingSession,
+      status: 'ended',
+      endedAt: new Date().toISOString(),
+    }
+  }
 
   return { ok: true, turn, state, memories, updatedSession: workingSession }
 }

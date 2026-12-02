@@ -1,4 +1,4 @@
-import type { ActionDefinition, Project } from '../../schema/entities'
+import type { DialogueActDefinition, Project } from '../../schema/entities'
 import type { InteractionSelectionResult } from '../../schema/turn'
 import {
   evaluateEligibility,
@@ -8,26 +8,26 @@ import { listEnabledInteractions } from './database'
 import { computeExecutionScore } from './executionScore'
 
 export type EvaluatedInteraction = {
-  action: ActionDefinition
+  act: DialogueActDefinition
   suitability: number
   selection: InteractionSelectionResult
 }
 
 export function evaluateInteraction(
   project: Project,
-  action: ActionDefinition,
+  act: DialogueActDefinition,
   ctx: EvalContext,
   turnIndex: number,
 ): EvaluatedInteraction {
-  const elig = evaluateEligibility(action, ctx)
+  const elig = evaluateEligibility(act, ctx)
   if (!elig.eligible) {
     return {
-      action,
+      act,
       suitability: -Infinity,
       selection: {
         status: 'blocked',
         reasons: elig.reasons,
-        chosenId: action.id,
+        chosenId: act.id,
         rankedCandidates: [],
       },
     }
@@ -35,23 +35,23 @@ export function evaluateInteraction(
   const exec = computeExecutionScore(
     project,
     ctx,
-    action,
+    act,
     turnIndex,
     ctx.sessionId ?? '',
   )
   const discouraged =
-    action.minFamiliarity != null &&
-    (ctx.relationshipAb?.familiarity ?? 0) < action.minFamiliarity + 10 &&
-    (ctx.relationshipAb?.familiarity ?? 0) >= action.minFamiliarity
+    act.minFamiliarity != null &&
+    (ctx.relationshipAb?.familiarity ?? 0) < act.minFamiliarity + 10 &&
+    (ctx.relationshipAb?.familiarity ?? 0) >= act.minFamiliarity
 
   return {
-    action,
+    act,
     suitability: exec.score,
     selection: {
       status: discouraged ? 'discouraged' : 'available',
-      reasons: discouraged ? ['Low familiarity for this interaction.'] : [],
-      chosenId: action.id,
-      rankedCandidates: [{ actionId: action.id, score: exec.score }],
+      reasons: discouraged ? ['Low familiarity for this act.'] : [],
+      chosenId: act.id,
+      rankedCandidates: [{ actionId: act.id, score: exec.score }],
     },
   }
 }
@@ -61,8 +61,8 @@ export function rankInteractions(
   ctx: EvalContext,
   turnIndex: number,
 ): EvaluatedInteraction[] {
-  const ranked = listEnabledInteractions(project).map((action) =>
-    evaluateInteraction(project, action, ctx, turnIndex),
+  const ranked = listEnabledInteractions(project).map((act) =>
+    evaluateInteraction(project, act, ctx, turnIndex),
   )
   ranked.sort((a, b) => b.suitability - a.suitability)
   return ranked

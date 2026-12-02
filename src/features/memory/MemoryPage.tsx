@@ -3,13 +3,21 @@ import { PageLayout, PageScroll } from '../../components/PageLayout'
 import { useProjectStore } from '../../store/projectStore'
 import { Input, Label } from '../../components/ui/Input'
 
+function EmptyPanel({ message }: { message: string }) {
+  return (
+    <p className="rounded-lg border border-dashed border-border bg-editor-shell/40 px-4 py-10 text-center text-sm text-muted-foreground">
+      {message}
+    </p>
+  )
+}
+
 export function MemoryPage() {
   const project = useProjectStore((s) => s.project)
   const patchProject = useProjectStore((s) => s.patchProject)
 
   if (!project) return null
 
-  const captureActions = project.actions.filter((a) => a.memoryCapture)
+  const captureActions = project.dialogueActs.filter((a) => a.memoryCapture)
 
   return (
     <PageLayout>
@@ -68,9 +76,7 @@ export function MemoryPage() {
           )
         })}
         {project.memories.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            Memories appear when interactions with memory capture run in simulation.
-          </p>
+          <EmptyPanel message="No memories right now" />
         )}
       </div>
       </PageScroll>

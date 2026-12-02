@@ -41,7 +41,7 @@ export function BalancePage() {
     )
   }
 
-  const actionName = new Map(project.actions.map((a) => [a.id, a.name]))
+  const actionName = new Map(project.dialogueActs.map((a) => [a.id, a.name]))
 
   return (
     <PageLayout>
@@ -123,14 +123,16 @@ export function BalancePage() {
               ))}
             </section>
           )}
-          {Object.keys(result.availabilityCounts).length > 0 && (
+          {Object.keys(result.plannerActCounts).length > 0 && (
             <section>
-              <h3 className="font-medium">Availability (end of run sample)</h3>
-              {Object.entries(result.availabilityCounts).map(([id, counts]) => (
-                <div key={id} className="mt-1 text-xs">
-                  {actionName.get(id) ?? id}: available {counts.available}, risky{' '}
-                  {counts.risky}, unavailable {counts.unavailable}
-                </div>
+              <h3 className="font-medium">Planner act picks</h3>
+              {Object.entries(result.plannerActCounts).map(([id, n]) => (
+                <BarRow
+                  key={id}
+                  label={actionName.get(id) ?? id}
+                  value={n}
+                  max={runs * maxTurns}
+                />
               ))}
             </section>
           )}

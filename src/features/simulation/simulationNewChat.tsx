@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
+import { OverlayScrollArea } from '../../components/ui/overlay-scroll-area'
 import { fieldCaption, labeledField } from '../../lib/fieldStyles'
 import { cn } from '../../lib/utils'
 import type { Character } from '../../schema/entities'
@@ -37,6 +38,37 @@ export function resolveCharacterPair(
   return { playerId: p, otherId: o }
 }
 
+function CharacterPickRow({
+  character,
+  selected,
+  disabled,
+  onSelect,
+}: {
+  character: Character
+  selected: boolean
+  disabled: boolean
+  onSelect: (id: string) => void
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onSelect(selected ? '' : character.id)}
+        className={cn(
+          'flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm',
+          selected
+            ? 'bg-panel-elevated font-medium text-foreground'
+            : 'text-muted-foreground hover:bg-panel-elevated/60 hover:text-foreground',
+          disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent',
+        )}
+      >
+        <span className="min-w-0 truncate">{character.name}</span>
+      </button>
+    </li>
+  )
+}
+
 export function CharacterPickList({
   label,
   hint,
@@ -44,6 +76,7 @@ export function CharacterPickList({
   selectedId,
   disabledId,
   onSelect,
+  scrollParent,
 }: {
   label: string
   hint?: string
@@ -51,6 +84,8 @@ export function CharacterPickList({
   selectedId: string
   disabledId?: string
   onSelect: (id: string) => void
+  /** When true, list grows in a parent OverlayScrollArea (no inner scroll cap). */
+  scrollParent?: boolean
 }) {
   return (
     <div className={labeledField}>
@@ -60,31 +95,36 @@ export function CharacterPickList({
       ) : null}
       {characters.length === 0 ? (
         <p className="text-xs text-muted-foreground">No active characters.</p>
-      ) : (
-        <ul className="max-h-40 space-y-0.5 overflow-y-auto rounded-lg border border-border bg-panel p-1">
-          {characters.map((c) => {
-            const selected = c.id === selectedId
-            const disabled = c.id === disabledId
-            return (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onSelect(selected ? '' : c.id)}
-                  className={cn(
-                    'flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm',
-                    selected
-                      ? 'bg-panel-elevated font-medium text-foreground'
-                      : 'text-muted-foreground hover:bg-panel-elevated/60 hover:text-foreground',
-                    disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent',
-                  )}
-                >
-                  <span className="min-w-0 truncate">{c.name}</span>
-                </button>
-              </li>
-            )
-          })}
+      ) : scrollParent ? (
+        <ul className="space-y-0.5 rounded-lg border border-border bg-panel p-1">
+          {characters.map((c) => (
+            <CharacterPickRow
+              key={c.id}
+              character={c}
+              selected={c.id === selectedId}
+              disabled={c.id === disabledId}
+              onSelect={onSelect}
+            />
+          ))}
         </ul>
+      ) : (
+        <OverlayScrollArea
+          layout="flow"
+          className="max-h-48 rounded-lg border border-border bg-panel"
+          viewportClassName="p-1"
+        >
+          <ul className="space-y-0.5">
+            {characters.map((c) => (
+              <CharacterPickRow
+                key={c.id}
+                character={c}
+                selected={c.id === selectedId}
+                disabled={c.id === disabledId}
+                onSelect={onSelect}
+              />
+            ))}
+          </ul>
+        </OverlayScrollArea>
       )}
     </div>
   )
@@ -115,58 +155,94 @@ export function SimulationNewChatPanel({
     conv.startSession(pair.playerId, pair.otherId, { opening })
   }
 
-  return (
-    <div className={cn(className)}>
-      <p className={cn('font-medium', compact ? 'mb-2 text-sm' : 'mb-3 text-sm')}>
+  const pickLists = (
+    <>
+      <CharacterPickList
+        label="You"
+        hint="Leave unselected for random"
+        characters={active}
+        selectedId={playerId}
+        disabledId={otherId || undefined}
+        scrollParent={compact}
+        onSelect={(id) => {
+          setPlayerId(id)
+          if (id === otherId) setOtherId('')
+        }}
+      />
+      <CharacterPickList
+        label="Other person"
+        hint="Leave unselected for random"
+        characters={active}
+        selectedId={otherId}
+        disabledId={playerId || undefined}
+        scrollParent={compact}
+        onSelect={setOtherId}
+      />
+    </>
+  )
+
+  const startButtons = (
+    <div className="flex gap-2">
+      <Button
+        className="min-w-0 flex-1"
+        variant="default"
+        disabled={!canStart}
+        onClick={() => begin('player')}
+      >
+        You start
+      </Button>
+      <Button
+        className="min-w-0 flex-1"
+        variant="default"
+        disabled={!canStart}
+        onClick={() => begin('npc')}
+      >
+        They start
+      </Button>
+    </div>
+  )
+
+  const header = (
+    <>
+      <p className={cn('font-medium', compact ? 'text-sm' : 'text-sm')}>
         New conversation
       </p>
-      <p className="mb-4 text-xs text-muted-foreground">
-        Pick who you play (optional) and who you are talking to. Leave blank and
-        start will pick two random active characters.
+      <p className="mt-1 text-xs text-muted-foreground">
+        Pick who you play and who you are talking to, or leave either blank for a
+        random pick.
       </p>
-      <div className="space-y-4">
-        <CharacterPickList
-          label="You"
-          hint="Leave unselected for random"
-          characters={active}
-          selectedId={playerId}
-          disabledId={otherId || undefined}
-          onSelect={(id) => {
-            setPlayerId(id)
-            if (id === otherId) setOtherId('')
-          }}
-        />
-        <CharacterPickList
-          label="Other person"
-          hint="Leave unselected for random"
-          characters={active}
-          selectedId={otherId}
-          disabledId={playerId || undefined}
-          onSelect={setOtherId}
-        />
-        <div className={cn('flex gap-2', compact ? 'flex-col' : 'flex-wrap')}>
-          <Button
-            className="min-w-0 flex-1"
-            disabled={!canStart}
-            onClick={() => begin('player')}
-          >
-            You start
-          </Button>
-          <Button
-            className="min-w-0 flex-1"
-            variant="secondary"
-            disabled={!canStart}
-            onClick={() => begin('npc')}
-          >
-            They start
-          </Button>
+    </>
+  )
+
+  if (compact) {
+    return (
+      <div className={cn('flex min-h-0 flex-col', className)}>
+        <div className="shrink-0 px-3 pt-3">{header}</div>
+        <OverlayScrollArea className="min-h-0 flex-1" viewportClassName="px-3 py-3">
+          <div className="space-y-4">{pickLists}</div>
+          {!canStart ? (
+            <p className="mt-3 text-xs text-muted-foreground">
+              Need at least two active characters.
+            </p>
+          ) : null}
+        </OverlayScrollArea>
+        <div className="shrink-0 border-t border-border bg-panel p-3">
+          {startButtons}
         </div>
-        {!canStart ? (
-          <p className="text-xs text-muted-foreground">
-            Need at least two active characters.
-          </p>
-        ) : null}
       </div>
+    )
+  }
+
+  return (
+    <div className={cn(className)}>
+      <div className="mb-4">{header}</div>
+      <div className="space-y-4">{pickLists}</div>
+      <div className="mt-4">{startButtons}</div>
+      {!canStart ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Need at least two active characters.
+        </p>
+      ) : null}
     </div>
   )
 }

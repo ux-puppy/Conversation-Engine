@@ -2,7 +2,7 @@ import { repetitionBlockReason } from './repetition'
 import { getCharacterConversationTags } from '../schema/characterIdentity'
 import type { ConditionNode } from '../schema/conditions'
 import type {
-  ActionDefinition,
+  DialogueActDefinition,
   Character,
   ConversationTurn,
   Project,
@@ -12,6 +12,8 @@ import type {
 
 export type EvalContext = {
   project: Project
+  /** Extended in buildContext */
+  recentLineIds?: string[]
   actor: Character
   target: Character
   relationshipAb: Relationship | undefined
@@ -113,7 +115,7 @@ function readLeafValue(
       if (!refId) return false
       const turns = ctx.sessionTurns ?? []
       return turns.some(
-        (t) => t.actorId === ctx.actor.id && t.actionId === refId,
+        (t) => t.actorId === ctx.actor.id && t.dialogueActId === refId,
       )
     }
     case 'identityTag': {
@@ -224,40 +226,40 @@ export type EligibilityResult =
   | { eligible: false; reasons: string[] }
 
 export function evaluateEligibility(
-  action: ActionDefinition,
+  act: DialogueActDefinition,
   ctx: EvalContext,
 ): EligibilityResult {
   const reasons: string[] = []
-  if (!action.enabled) {
-    reasons.push('Action is disabled in the library.')
+  if (!act.enabled) {
+    reasons.push('Dialogue act is disabled.')
   }
-  if (action.requiredSkillId) {
+  if (act.requiredSkillId) {
     const skill = ctx.actor.skillLevels.find(
-      (s) => s.skillId === action.requiredSkillId,
+      (s) => s.skillId === act.requiredSkillId,
     )
-    const def = ctx.project.skills.find((s) => s.id === action.requiredSkillId)
+    const def = ctx.project.skills.find((s) => s.id === act.requiredSkillId)
     if (!skill || skill.level < 1) {
       reasons.push(
-        `Requires skill: ${def?.name ?? action.requiredSkillId} (level 1+).`,
+        `Requires skill: ${def?.name ?? act.requiredSkillId} (level 1+).`,
       )
     }
   }
-  if (action.minFamiliarity != null && ctx.relationshipAb) {
-    if (ctx.relationshipAb.familiarity < action.minFamiliarity) {
+  if (act.minFamiliarity != null && ctx.relationshipAb) {
+    if (ctx.relationshipAb.familiarity < act.minFamiliarity) {
       reasons.push(
-        `Requires familiarity ≥ ${action.minFamiliarity} (currently ${ctx.relationshipAb.familiarity}).`,
+        `Requires familiarity ≥ ${act.minFamiliarity} (currently ${ctx.relationshipAb.familiarity}).`,
       )
     }
   }
   if (
-    action.eligibility.type === 'group' &&
-    action.eligibility.children.length > 0
+    act.eligibility.type === 'group' &&
+    act.eligibility.children.length > 0
   ) {
-    if (!evaluateCondition(action.eligibility, ctx)) {
+    if (!evaluateCondition(act.eligibility, ctx)) {
       reasons.push('Custom eligibility conditions not met.')
     }
   }
-  const repeatReason = repetitionBlockReason(action, ctx)
+  const repeatReason = repetitionBlockReason(act, ctx)
   if (repeatReason) reasons.push(repeatReason)
   return reasons.length === 0
     ? { eligible: true }

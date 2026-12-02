@@ -4,15 +4,11 @@ import type {
   MemoryRecord,
   Project,
 } from '../schema/entities'
-import type { DialoguePickContext } from '../dialogue/select'
 import { applyConversationState } from '../engine/applyConversationState'
-import { buildContext } from './infrastructure/buildContext'
 import { SimulationEventBus } from './infrastructure/eventBus'
-import { rankInteractions } from './interactions/evaluator'
-import { isInteractionAllowed } from './interactions/evaluator'
-import { selectInteractionForCharacter } from './autonomy/selectInteraction'
 import { startConversation, endConversation } from './conversation/session'
 import { processTurn } from './loop/processTurn'
+import type { PlanTurnOptions } from '../planner/planTurn'
 
 export type SimulationRuntime = {
   project: Project
@@ -22,14 +18,13 @@ export type SimulationRuntime = {
     participantB: string,
     initiatorId: string,
   ) => ConversationSession
-  performInteraction: (input: {
+  performPlannedTurn: (input: {
     session: ConversationSession
     actorId: string
     targetId: string
-    actionId: string
     turnIndex: number
     topicInterestId?: string
-    dialoguePick?: DialoguePickContext
+    planOptions?: PlanTurnOptions
   }) =>
     | { ok: false; reasons: string[] }
     | {
@@ -39,13 +34,12 @@ export type SimulationRuntime = {
         turn: ConversationTurn
         memories: MemoryRecord[]
       }
-  performInteractionWithNpcReply: (input: {
+  stepConversation: (input: {
     session: ConversationSession
-    playerId: string
-    npcId: string
-    actionId: string
-    turnIndexStart: number
-    topicInterestId?: string
+    actorId: string
+    targetId: string
+    turnIndex: number
+    planOptions?: PlanTurnOptions
   }) =>
     | { ok: false; reasons: string[] }
     | {
@@ -56,20 +50,7 @@ export type SimulationRuntime = {
         memories: MemoryRecord[]
         sessionEnded: boolean
       }
-  autoReply: (
-    session: ConversationSession,
-    npcId: string,
-    playerId: string,
-    turnIndex: number,
-    lastPlayerActionId: string,
-  ) => string | null
   endConversation: (session: ConversationSession, reason: string) => ConversationSession
-  inspectAvailableInteractions: (
-    session: ConversationSession,
-    actorId: string,
-    targetId: string,
-    turnIndex: number,
-  ) => ReturnType<typeof rankInteractions>
   snapshot: () => Project
 }
 
@@ -81,14 +62,18 @@ export function createSimulationRuntime(initial: Project): SimulationRuntime {
     session: ConversationSession,
     result: Extract<Awaited<ReturnType<typeof processTurn>>, { ok: true }>,
   ) {
-    const action = project.actions.find((a) => a.id === result.turn.actionId)
+    const act = project.dialogueActs.find(
+      (a) => a.id === result.turn.dialogueActId,
+    )
     let nextSession = {
       ...result.updatedSession,
       turnIds: [...session.turnIds, result.turn.id],
     }
-    if (action?.endsConversation) {
-      nextSession = endConversation(nextSession, 'action')
-      bus.emit('conversation.ended', { sessionId: session.id, reason: 'action' })
+    if (act?.endsConversation || nextSession.status === 'ended') {
+      if (nextSession.status !== 'ended') {
+        nextSession = endConversation(nextSession, 'act')
+      }
+      bus.emit('conversation.ended', { sessionId: session.id, reason: 'act' })
     }
     applyConversationState(project, result.state)
     project.turns.push(result.turn)
@@ -96,6 +81,8 @@ export function createSimulationRuntime(initial: Project): SimulationRuntime {
     const sessIdx = project.sessions.findIndex((s) => s.id === session.id)
     if (sessIdx >= 0) {
       project.sessions[sessIdx] = nextSession
+    } else {
+      project.sessions.push(nextSession)
     }
     project.updatedAt = new Date().toISOString()
     return nextSession
@@ -124,16 +111,15 @@ export function createSimulationRuntime(initial: Project): SimulationRuntime {
       })
       return session
     },
-    performInteraction(input) {
+    performPlannedTurn(input) {
       const result = processTurn({
         project,
         session: input.session,
         actorId: input.actorId,
         targetId: input.targetId,
-        actionId: input.actionId,
         turnIndex: input.turnIndex,
         topicInterestId: input.topicInterestId,
-        dialoguePick: input.dialoguePick,
+        planOptions: input.planOptions,
         bus,
       })
       if (!result.ok) {
@@ -148,91 +134,33 @@ export function createSimulationRuntime(initial: Project): SimulationRuntime {
         memories: result.memories,
       }
     },
-    performInteractionWithNpcReply(input) {
-      const player = processTurn({
+    stepConversation(input) {
+      const result = processTurn({
         project,
         session: input.session,
-        actorId: input.playerId,
-        targetId: input.npcId,
-        actionId: input.actionId,
-        turnIndex: input.turnIndexStart,
-        topicInterestId: input.topicInterestId,
+        actorId: input.actorId,
+        targetId: input.targetId,
+        turnIndex: input.turnIndex,
+        planOptions: input.planOptions,
         bus,
       })
-      if (!player.ok) {
-        return { ok: false, reasons: player.selection.reasons }
+      if (!result.ok) {
+        return { ok: false, reasons: result.selection.reasons }
       }
-      const turns: ConversationTurn[] = [player.turn]
-      const memories = [...player.memories]
-      let session = applyTurnResult(input.session, player)
-      const playerAction = project.actions.find((a) => a.id === input.actionId)
-      let sessionEnded = playerAction?.endsConversation ?? false
-
-      if (!sessionEnded && session.status === 'active') {
-        let npcActionId = selectInteractionForCharacter(
-          project,
-          buildContext({
-            project,
-            session,
-            actorId: input.npcId,
-            targetId: input.playerId,
-          }),
-          session.id,
-          input.turnIndexStart + 1,
-          input.actionId,
-        )
-        if (!npcActionId) {
-          const fallback = project.actions.find(
-            (a) =>
-              a.enabled &&
-              !a.endsConversation &&
-              a.tags.includes('reactive'),
-          )
-          npcActionId = fallback?.id ?? input.actionId
-        }
-        if (npcActionId) {
-          const npc = processTurn({
-            project,
-            session,
-            actorId: input.npcId,
-            targetId: input.playerId,
-            actionId: npcActionId,
-            turnIndex: input.turnIndexStart + 1,
-            bus,
-          })
-          if (npc.ok) {
-            turns.push(npc.turn)
-            memories.push(...npc.memories)
-            session = applyTurnResult(session, npc)
-            const npcAction = project.actions.find((a) => a.id === npcActionId)
-            sessionEnded = npcAction?.endsConversation ?? false
-          }
-        }
-      }
-
+      let session = applyTurnResult(input.session, result)
+      const act = project.dialogueActs.find(
+        (a) => a.id === result.turn.dialogueActId,
+      )
+      const sessionEnded =
+        act?.endsConversation === true || session.status === 'ended'
       return {
         ok: true,
         project,
         session,
-        turns,
-        memories,
+        turns: [result.turn],
+        memories: result.memories,
         sessionEnded,
       }
-    },
-    autoReply(session, npcId, playerId, turnIndex, lastPlayerActionId) {
-      const ctx = buildContext({
-        project,
-        session,
-        actorId: npcId,
-        targetId: playerId,
-      })
-      return selectInteractionForCharacter(
-        project,
-        ctx,
-        session.id,
-        turnIndex,
-        lastPlayerActionId,
-      )
     },
     endConversation(session, reason) {
       const ended = endConversation(session, reason)
@@ -246,16 +174,24 @@ export function createSimulationRuntime(initial: Project): SimulationRuntime {
       bus.emit('conversation.ended', { sessionId: session.id, reason })
       return ended
     },
-    inspectAvailableInteractions(session, actorId, targetId, turnIndex) {
-      const ctx = buildContext({ project, session, actorId, targetId })
-      return rankInteractions(project, ctx, turnIndex).filter((r) =>
-        isInteractionAllowed(r),
-      )
-    },
     snapshot() {
       return structuredClone(project)
     },
   }
+}
+
+/** @deprecated use performPlannedTurn */
+export function performInteractionCompat(
+  runtime: SimulationRuntime,
+  input: {
+    session: ConversationSession
+    actorId: string
+    targetId: string
+    turnIndex: number
+    planOptions?: PlanTurnOptions
+  },
+) {
+  return runtime.performPlannedTurn(input)
 }
 
 export { processTurn } from './loop/processTurn'

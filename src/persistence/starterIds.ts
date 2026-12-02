@@ -12,8 +12,6 @@ export const STARTER_IDS = {
   interestMusic: 'interest_music',
   interestGames: 'interest_games',
   actionGreet: 'action_greet',
-  actionGreetFlat: 'action_greet',
-  actionGreetWarm: 'action_greet_warm',
   actionJoke: 'action_tell_joke',
   actionCompliment: 'action_compliment',
   actionAskInterests: 'action_ask_interests',

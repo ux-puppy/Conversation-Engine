@@ -1,4 +1,4 @@
-import type { ActionDefinition, OutcomeTier, Project, StateEffect } from '../../schema/entities'
+import type { DialogueActDefinition, OutcomeTier, Project, StateEffect } from '../../schema/entities'
 import type { TurnReactionResult, TurnResolutionResult } from '../../schema/turn'
 import type { EvalContext } from '../../engine/conditions'
 import {
@@ -24,13 +24,13 @@ function filterEffectsForTier(
 
 export function resolveOutcome(
   project: Project,
-  action: ActionDefinition,
+  act: DialogueActDefinition,
   tier: OutcomeTier,
   reaction: TurnReactionResult,
   state: MutableConversationState,
   _ctx: EvalContext,
 ): TurnResolutionResult {
-  const effects = filterEffectsForTier(action.effects, tier, reaction)
+  const effects = filterEffectsForTier(act.effects, tier, reaction)
   const success =
     reaction.outcome === 'positive' ||
     reaction.outcome === 'neutral' ||

@@ -1,5 +1,9 @@
 import { romanticIdentityScoreBonus } from '../../schema/characterIdentity'
-import type { ActionDefinition, OutcomeTier, Project } from '../../schema/entities'
+import type {
+  DialogueActDefinition,
+  OutcomeTier,
+  Project,
+} from '../../schema/entities'
 import type { TurnExecutionResult } from '../../schema/turn'
 import { evaluateCondition } from '../../engine/conditions'
 import type { EvalContext } from '../../engine/conditions'
@@ -28,7 +32,7 @@ function relationshipContextAmount(
 export function computeExecutionScore(
   project: Project,
   ctx: EvalContext,
-  action: ActionDefinition,
+  action: DialogueActDefinition,
   turnIndex: number,
   sessionId: string,
   riskPenalty = 0,

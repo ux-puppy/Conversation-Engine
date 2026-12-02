@@ -1,20 +1,20 @@
 import { newId } from '../../schema/ids'
 import type {
-  ActionDefinition,
+  DialogueActDefinition,
   MemoryRecord,
   OutcomeTier,
   Project,
 } from '../../schema/entities'
-import { renderDialogue } from '../../dialogue/select'
+import { renderDialogue } from '../../dialogue/retrieve'
 import type { EvalContext } from '../../engine/conditions'
 
-export function captureMemoriesFromAction(
+export function captureMemoriesFromAct(
   project: Project,
-  action: ActionDefinition,
+  act: DialogueActDefinition,
   tier: OutcomeTier,
   ctx: EvalContext,
 ): MemoryRecord[] {
-  const mc = action.memoryCapture
+  const mc = act.memoryCapture
   if (!mc) return []
   const tiers = mc.tiers ?? ['very_positive']
   if (!tiers.includes(tier)) return []
@@ -52,3 +52,6 @@ export function captureMemoriesFromAction(
   }
   return records
 }
+
+/** @deprecated */
+export const captureMemoriesFromAction = captureMemoriesFromAct

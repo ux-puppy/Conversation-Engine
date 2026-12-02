@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { defaultSessionNarrative } from '../engine/narrative'
 import { buildContext as buildEvalContext } from '../simulation/infrastructure/buildContext'
 import { evaluateCondition } from '../engine/conditions'
 import { createStarterProject, STARTER_IDS } from '../persistence/starterProject'
@@ -42,7 +43,7 @@ describe('emotional feelings', () => {
         startedAt: new Date().toISOString(),
         turnIds: [],
         status: 'active',
-        narrative: { flags: [] },
+        narrative: defaultSessionNarrative(),
       },
       actorId: STARTER_IDS.charAlex,
       targetId: STARTER_IDS.charJordan,

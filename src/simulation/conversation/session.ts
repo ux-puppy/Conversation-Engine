@@ -1,3 +1,4 @@
+import { defaultSessionNarrative } from '../../engine/narrative'
 import { newId } from '../../schema/ids'
 import type { ConversationSession, Project } from '../../schema/entities'
 
@@ -14,7 +15,7 @@ export function startConversation(
     startedAt: new Date().toISOString(),
     status: 'active',
     turnIds: [],
-    narrative: { flags: [] },
+    narrative: defaultSessionNarrative(),
   }
 }
 

@@ -36,7 +36,7 @@ const nav: {
 }[] = [
   { to: '/characters', label: 'Characters', Icon: UserCircle },
   { to: '/libraries', label: 'Definition Libraries', Icon: Books },
-  { to: '/interactions', label: 'Interactions', Icon: ChatsCircle },
+  { to: '/interactions', label: 'Dialogue Acts', Icon: ChatsCircle },
   { to: '/dialogue', label: 'Dialogue Library', Icon: ChatText },
   { to: '/relationships', label: 'Relationships', Icon: ShareNetwork },
   { to: '/memory', label: 'Memory', Icon: Brain },
@@ -47,7 +47,6 @@ const nav: {
 
 export function Shell() {
   const location = useLocation()
-  const isSettings = location.pathname === '/settings'
   const onSimulation = location.pathname === '/simulation'
   const project = useProjectStore((s) => s.project)
   const showSimulationDock = !onSimulation && Boolean(project)
@@ -103,12 +102,7 @@ export function Shell() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1">
           <main
-            className={cn(
-              'flex min-h-0 min-w-0 flex-1 flex-col p-4',
-              isSettings
-                ? 'overflow-auto euclid-native-scroll'
-                : 'overflow-hidden',
-            )}
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-4"
           >
             <Outlet />
           </main>

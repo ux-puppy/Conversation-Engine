@@ -26,7 +26,7 @@ function defName(
 }
 
 function actionName(project: Project, id: string) {
-  return project.actions.find((a) => a.id === id)?.name ?? id.slice(0, 10)
+  return project.dialogueActs.find((a) => a.id === id)?.name ?? id.slice(0, 10)
 }
 
 function flagName(_project: Project, id: string) {

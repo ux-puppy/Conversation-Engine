@@ -32,12 +32,12 @@ export function InteractionsPage() {
   const updateItem = useProjectStore((s) => s.updateItem)
   const duplicateItem = useProjectStore((s) => s.duplicateItem)
   const reorderItems = useProjectStore((s) => s.reorderItems)
-  const del = useDeleteWithDeps('actions')
+  const del = useDeleteWithDeps('dialogueActs')
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const items = useMemo(() => {
     if (!project) return []
-    return project.actions.map((a) => ({
+    return project.dialogueActs.map((a) => ({
       ...a,
       subtitle: project.categories.find((c) => c.id === a.categoryId)?.name,
     }))
@@ -93,18 +93,20 @@ export function InteractionsPage() {
 
   return (
     <PageLayout>
-      <h2 className="mb-4 shrink-0 text-lg font-semibold">Interactions</h2>
+      <h2 className="mb-4 shrink-0 text-lg font-semibold">Dialogue Acts</h2>
       <CollectionView
-        title="Actions"
+        title="Acts"
         items={items}
         selectedId={selectedId}
         onSelect={setSelectedId}
         onAdd={() => {
           const a = ActionDefinitionSchema.parse({
             id: newId('action'),
-            name: 'New action',
+            name: 'New act',
+            intent: 'inform',
             description: '',
             tags: [],
+            baseWeight: 10,
             baseScore: 0,
             effects: [],
             enabled: true,
@@ -112,11 +114,11 @@ export function InteractionsPage() {
             eligibility: { type: 'group', op: 'AND', children: [] },
             endsConversation: false,
           })
-          addItem('actions', a)
+          addItem('dialogueActs', a)
           setSelectedId(a.id)
         }}
         onDuplicate={(id) =>
-          duplicateItem('actions', id, (item) => ({
+          duplicateItem('dialogueActs', id, (item) => ({
             ...item,
             id: newId('action'),
             name: `${item.name} (copy)`,
@@ -124,14 +126,14 @@ export function InteractionsPage() {
         }
         onToggle={(id) => {
           const a = items.find((x) => x.id === id)
-          if (a) updateItem('actions', id, { enabled: !a.enabled })
+          if (a) updateItem('dialogueActs', id, { enabled: !a.enabled })
         }}
         onDelete={(id) => {
           const a = items.find((x) => x.id === id)
           del.requestDelete(id, a?.name ?? id)
           if (selectedId === id) setSelectedId(null)
         }}
-        onReorder={(ids) => reorderItems('actions', ids)}
+        onReorder={(ids) => reorderItems('dialogueActs', ids)}
         filterGroups={filterGroups}
         getSearchText={(a) =>
           [a.name, a.id, a.description, a.tags.join(' '), a.subtitle]
@@ -139,13 +141,13 @@ export function InteractionsPage() {
             .join(' ')
         }
         renderSubtitle={(a) => a.subtitle}
-        emptyHint="Create conversational actions players can choose."
+        emptyHint="Taxonomy of planner intents (weights, eligibility, effects)."
         detail={
           selected ? (
             <ActionEditor
               action={selected}
               project={project}
-              onChange={(patch) => updateItem('actions', selected.id, patch)}
+              onChange={(patch) => updateItem('dialogueActs', selected.id, patch)}
             />
           ) : undefined
         }
@@ -178,6 +180,21 @@ function ActionEditor({
   return (
     <div className="w-full min-w-0 max-w-3xl space-y-5">
       <h3 className="font-medium">{action.name}</h3>
+      <div>
+        <Label>Intent slug</Label>
+        <Input
+          value={action.intent}
+          onChange={(e) => onChange({ intent: e.target.value })}
+        />
+      </div>
+      <div>
+        <Label>Planner base weight (0–100)</Label>
+        <Input
+          type="number"
+          value={action.baseWeight ?? 10}
+          onChange={(e) => onChange({ baseWeight: Number(e.target.value) })}
+        />
+      </div>
       <div>
         <Label>Name</Label>
         <Input
@@ -269,8 +286,8 @@ function ActionEditor({
       <section className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground">Eligibility (when)</h3>
         <p className="text-xs text-muted-foreground">
-          Gate warm variants with Speaker → Checks → Mood → At least (see Project
-          Settings → warm greeting threshold).
+          Conditions must pass before the planner can choose this act for a
+          character.
         </p>
         <RuleBuilder
           value={action.eligibility}

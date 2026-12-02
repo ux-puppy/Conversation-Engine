@@ -8,6 +8,6 @@ export type CollectionKey =
   | 'ageBrackets'
   | 'genders'
   | 'sexualAttractions'
-  | 'actions'
-  | 'dialogueTemplates'
+  | 'dialogueActs'
+  | 'dialogueLines'
   | 'characters'

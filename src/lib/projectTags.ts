@@ -6,10 +6,10 @@ export function collectProjectTagSuggestions(project: Project): string[] {
   for (const i of project.interests) {
     for (const t of i.tags) tags.add(t)
   }
-  for (const a of project.actions) {
+  for (const a of project.dialogueActs) {
     for (const t of a.tags) tags.add(t)
   }
-  for (const d of project.dialogueTemplates) {
+  for (const d of project.dialogueLines) {
     for (const t of d.tags) tags.add(t)
   }
   for (const t of project.traits) {

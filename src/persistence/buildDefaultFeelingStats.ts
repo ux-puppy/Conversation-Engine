@@ -13,7 +13,7 @@ export function buildDefaultFeelingStats(): FeelingStatDefinition[] {
       id: 'mood',
       name: 'Overall mood',
       description:
-        'General emotional tone. Gates warm greeting variants via Project Settings.',
+        'General emotional tone used in scoring and session display.',
       kind: 'bipolar',
       negativeLabel: 'Low',
       positiveLabel: 'Upbeat',

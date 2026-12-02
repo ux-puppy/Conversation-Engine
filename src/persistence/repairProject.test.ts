@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SCHEMA_VERSION } from '../schema/entities'
-import { createStarterProject, STARTER_IDS } from './starterProject'
+import { ACT_IDS } from './buildStarterV18'
+import { createStarterProject } from './starterProject'
 import { repairLegacyProject } from './repairProject'
 
 describe('repairLegacyProject', () => {
@@ -8,19 +9,17 @@ describe('repairLegacyProject', () => {
     const custom = createStarterProject()
     custom.origin = 'custom'
     custom.schemaVersion = 10
-    custom.actions = custom.actions.filter(
-      (a) => a.id !== STARTER_IDS.actionTalkInstruments,
+    custom.dialogueActs = custom.dialogueActs.filter(
+      (a) => a.id !== ACT_IDS.joke,
     )
     const repaired = repairLegacyProject(custom)
     expect(repaired.schemaVersion).toBe(SCHEMA_VERSION)
-    expect(
-      repaired.actions.some((a) => a.id === STARTER_IDS.actionTalkInstruments),
-    ).toBe(true)
+    expect(repaired.dialogueActs.some((a) => a.id === ACT_IDS.joke)).toBe(true)
     expect(repaired.id).toBe(custom.id)
     expect(repaired.name).toBe(custom.name)
   })
 
-  it('keeps v17 starter projects and syncs libraries', () => {
+  it('keeps current starter projects and syncs libraries', () => {
     const starter = createStarterProject()
     const repaired = repairLegacyProject(starter)
     expect(repaired.origin).toBe('starter')

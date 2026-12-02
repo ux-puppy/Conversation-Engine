@@ -161,12 +161,9 @@ export function formatFeelingStrip(state: EmotionalState): string {
 }
 
 /** One-line summary for simulation header / insights. */
-export function formatEmotionalStateLine(
-  state: EmotionalState,
-  warmMoodThreshold?: number,
-): string {
+export function formatEmotionalStateLine(state: EmotionalState): string {
   const tags = formatFeelingStrip(state)
-  const mood = formatFeelingMood(state.mood, warmMoodThreshold)
+  const mood = formatFeelingMood(state.mood)
   return `${tags} · ${mood}`
 }
 

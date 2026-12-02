@@ -1,15 +1,17 @@
-import type { RefObject } from 'react'
-import { patchLlmRepliesEnabled } from '../../persistence/llmEnabledPreference'
+import { useMemo } from 'react'
 import { OverlayScrollArea } from '../../components/ui/overlay-scroll-area'
-import {
-  ChatBubble,
-  ChatComposer,
-  ChatHeader,
-  EligibilityModal,
-} from './simulationChatParts'
+import { Button } from '../../components/ui/Button'
+import { SwitchRow } from '../../components/ui/switch-row'
+import { ToggleChipGroup } from '../../components/ui/toggle-chip-group'
+import { ChatBubble, ChatHeader } from './simulationChatParts'
 import type { useSimulationConversation } from './useSimulationConversation'
+import { useSimulationUiStore } from '../../store/simulationUiStore'
 
 type ConversationApi = ReturnType<typeof useSimulationConversation>
+
+function ScrollAnchor({ ref }: { ref: React.RefObject<HTMLDivElement | null> }) {
+  return <div ref={ref} className="h-px shrink-0" aria-hidden />
+}
 
 export function SimulationChatColumn({
   conv,
@@ -22,34 +24,47 @@ export function SimulationChatColumn({
 }) {
   const {
     project,
-    patchProject,
-    navigate,
     session,
     turns,
     player,
     npc,
     isLive,
-    llmUnavailableReason,
-    eligibilityMap,
-    availabilityMap,
-    actionsByCategory,
-    replyActions,
-    replyContext,
-    eligibleCount,
     expandedTurn,
     setExpandedTurn,
-    whyActionId,
-    setWhyActionId,
-    topicPick,
-    setTopicPick,
-    generatingTurnId,
     scrollAnchorRef,
-    runRegenerateNpcLine,
-    requestAction,
-    runAction,
+    nextSpeakerId,
+    stepTurn,
+    stepExchange,
+    debugForceActId,
+    setDebugForceActId,
   } = conv
 
+  const autoPlay = useSimulationUiStore((s) => s.autoPlay)
+  const setAutoPlay = useSimulationUiStore((s) => s.setAutoPlay)
+
+  const manualActOptions = useMemo(() => {
+    const acts = [...(project?.dialogueActs ?? [])].filter((a) => a.enabled)
+    const byIntent = new Map<string, number>()
+    for (const a of acts) {
+      byIntent.set(a.intent, (byIntent.get(a.intent) ?? 0) + 1)
+    }
+    return acts
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.intent.localeCompare(b.intent))
+      .map((a) => ({
+        value: a.id,
+        label:
+          (byIntent.get(a.intent) ?? 0) > 1
+            ? `${a.intent} · ${a.name}`
+            : a.intent,
+      }))
+  }, [project?.dialogueActs])
+
   if (!project || !session) return null
+
+  const nextName =
+    nextSpeakerId === player?.id
+      ? player?.name ?? 'You'
+      : npc?.name ?? 'Them'
 
   return (
     <div className={className}>
@@ -61,12 +76,8 @@ export function SimulationChatColumn({
           turnCount={turns.length}
           session={session}
           project={project}
-          aiRepliesEnabled={project.settings.llm.enabled}
-          onAiRepliesEnabledChange={(enabled) =>
-            patchLlmRepliesEnabled(patchProject, enabled)
-          }
-          playerEmotional={player?.emotionalState}
-          npcEmotional={npc?.emotionalState}
+          aiRepliesEnabled={false}
+          onAiRepliesEnabledChange={() => {}}
         />
       ) : null}
       <OverlayScrollArea
@@ -76,7 +87,7 @@ export function SimulationChatColumn({
         {turns.length === 0 ? (
           <p className="text-center text-sm text-muted-foreground">
             {isLive
-              ? 'Say something — choose an action below.'
+              ? 'Step to start — the planner picks what each character says.'
               : 'This conversation has no messages.'}
           </p>
         ) : (
@@ -90,22 +101,7 @@ export function SimulationChatColumn({
                 initiatorId={session.initiatorId}
                 priorTurn={i > 0 ? turns[i - 1] : undefined}
                 expanded={expandedTurn === t.id}
-                isGenerating={
-                  generatingTurnId === t.id ||
-                  t.dialogueSource === 'llm_pending'
-                }
-                pairedPlayerTurn={
-                  t.actorId !== session.initiatorId && i > 0
-                    ? turns[i - 1]
-                    : undefined
-                }
-                onRegenerateNpcLine={
-                  t.actorId !== session.initiatorId &&
-                  i > 0 &&
-                  turns[i - 1]!.actorId === session.initiatorId
-                    ? () => runRegenerateNpcLine(t.id, turns[i - 1]!.id)
-                    : undefined
-                }
+                isGenerating={false}
                 onToggleInspect={() =>
                   setExpandedTurn(expandedTurn === t.id ? null : t.id)
                 }
@@ -117,52 +113,46 @@ export function SimulationChatColumn({
       </OverlayScrollArea>
 
       {isLive ? (
-        <ChatComposer
-          speakerName={player?.name ?? 'You'}
-          replyContext={replyContext}
-          replyActions={replyActions}
-          actionsByCategory={actionsByCategory}
-          eligibilityMap={eligibilityMap}
-          availabilityMap={availabilityMap}
-          eligibleCount={eligibleCount}
-          actionsLocked={generatingTurnId !== null}
-          llmStatusNote={
-            project.settings.llm.enabled
-              ? llmUnavailableReason ??
-                'Their replies are AI-rewritten after each move (look for the AI tag).'
-              : null
-          }
-          onRunAction={requestAction}
-          topicPick={topicPick}
-          onPickTopic={(interestId) =>
-            topicPick && runAction(topicPick.actionId, interestId)
-          }
-          onCancelTopicPick={() => setTopicPick(null)}
-          project={project}
-          onWhyAction={setWhyActionId}
-          onEditActions={() => navigate('/interactions')}
-          compactEditLink={dock}
-          composerStorageKey={
-            dock ? 'ce.simulation.dockComposerHeightPx' : undefined
-          }
-        />
-      ) : (
-        <div className="border-t border-border px-3 py-2 text-center text-xs text-muted-foreground">
-          Conversation ended. Open Simulation for a new chat with this pair.
+        <div className="shrink-0 border-t border-border bg-panel p-3">
+          <p className="mb-2 text-xs text-muted-foreground">
+            Next speaker: <strong className="text-foreground">{nextName}</strong>
+          </p>
+          <div className="mb-3 flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => stepTurn()}>
+              Step turn
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => stepExchange()}>
+              Step exchange
+            </Button>
+            <SwitchRow
+              label="Auto-play"
+              checked={autoPlay}
+              onCheckedChange={setAutoPlay}
+            />
+          </div>
+          <details
+            open
+            className="rounded-md border border-border bg-editor-shell p-2 text-xs"
+          >
+            <summary className="cursor-pointer font-medium text-foreground">
+              Manual Action
+            </summary>
+            <div className="mt-2 space-y-2">
+              <p className="text-[11px] text-muted-foreground">
+                Choose one dialogue act for <strong className="text-foreground">your</strong>{' '}
+                next turn only. Tap again to clear and let the planner decide.
+              </p>
+              <ToggleChipGroup
+                options={manualActOptions}
+                value={debugForceActId ?? undefined}
+                onChange={(id) =>
+                  setDebugForceActId(typeof id === 'string' ? id : null)
+                }
+              />
+            </div>
+          </details>
         </div>
-      )}
-
-      {whyActionId && (
-        <EligibilityModal
-          actionId={whyActionId}
-          eligibilityMap={eligibilityMap}
-          onClose={() => setWhyActionId(null)}
-        />
-      )}
+      ) : null}
     </div>
   )
-}
-
-function ScrollAnchor({ ref }: { ref: RefObject<HTMLDivElement | null> }) {
-  return <div ref={ref} className="h-px" aria-hidden />
 }

@@ -1,4 +1,4 @@
-import { IDENTITY_IDS } from '../persistence/masterLibrary/identityIds'
+import { IDENTITY_IDS } from '../persistence/defaults/identityIds'
 import type { Character, Project } from './entities'
 
 export type CharacterIdentityFields = Pick<

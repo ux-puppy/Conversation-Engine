@@ -1,15 +1,13 @@
 import type { ConversationSession, Project } from '../schema/entities'
-import { evaluateEligibility } from './conditions'
+import { defaultSessionNarrative } from './narrative'
 import { createSimulationRuntime } from '../simulation'
-import { buildContext } from '../simulation/infrastructure/buildContext'
-import { evaluateInteraction, isInteractionAllowed } from '../simulation/interactions/evaluator'
 
 export type BatchPolicy = 'random' | 'highest_score'
 
 export type BatchResult = {
   tierCounts: Record<string, Record<string, number>>
   unlockCounts: Record<string, number>
-  availabilityCounts: Record<string, { available: number; risky: number; unavailable: number }>
+  plannerActCounts: Record<string, number>
   reactionOutcomes: Record<string, number>
   avgTurns: number
   npcEndRate: number
@@ -18,11 +16,6 @@ export type BatchResult = {
     trust: number
     familiarity: number
   }
-}
-
-function rngNext(seed: { n: number }) {
-  seed.n = (seed.n * 1664525 + 1013904223) >>> 0
-  return seed.n / 0x100000000
 }
 
 function newSession(
@@ -37,53 +30,8 @@ function newSession(
     startedAt: new Date().toISOString(),
     turnIds: [],
     status: 'active',
-    narrative: {
-      flags: [],
-      repetition: {
-        actionCounts: {},
-        topicCounts: {},
-        lastReactionByAction: {},
-      },
-    },
+    narrative: defaultSessionNarrative(),
   }
-}
-
-function pickPlayerAction(
-  project: Project,
-  session: ConversationSession,
-  playerId: string,
-  npcId: string,
-  policy: BatchPolicy,
-  seed: { n: number },
-): string | null {
-  const ctx = buildContext({
-    project,
-    session,
-    actorId: playerId,
-    targetId: npcId,
-  })
-  const candidates: { id: string; score: number }[] = []
-  for (const action of project.actions) {
-    if (!action.enabled || action.endsConversation) continue
-    const evaluated = evaluateInteraction(
-      project,
-      action,
-      { ...ctx, currentActionId: action.id },
-      project.turns.filter((t) => t.sessionId === session.id).length,
-    )
-    if (!isInteractionAllowed(evaluated)) continue
-    if (!evaluateEligibility(action, { ...ctx, currentActionId: action.id }).eligible) {
-      continue
-    }
-    candidates.push({ id: action.id, score: evaluated.suitability })
-  }
-  if (candidates.length === 0) return null
-  if (policy === 'highest_score') {
-    candidates.sort((a, b) => b.score - a.score)
-    return candidates[0]!.id
-  }
-  const idx = Math.floor(rngNext(seed) * candidates.length)
-  return candidates[idx]!.id
 }
 
 export function runBatch({
@@ -92,24 +40,21 @@ export function runBatch({
   npcId,
   runs,
   maxTurns,
-  policy,
 }: {
   project: Project
   playerId: string
   npcId: string
   runs: number
   maxTurns: number
-  policy: BatchPolicy
+  policy?: BatchPolicy
 }): BatchResult {
   const tierCounts: BatchResult['tierCounts'] = {}
-  const unlockCounts: Record<string, number> = {}
-  const availabilityCounts: BatchResult['availabilityCounts'] = {}
+  const plannerActCounts: Record<string, number> = {}
   const reactionOutcomes: Record<string, number> = {}
   let totalTurns = 0
   let npcEnds = 0
 
-  const seed = { n: 42 }
-  let snapshot = structuredClone(project)
+  const snapshot = structuredClone(project)
   const relBefore = snapshot.relationships.find(
     (r) =>
       r.sourceCharacterId === playerId && r.targetCharacterId === npcId,
@@ -127,50 +72,17 @@ export function runBatch({
     })
     let liveSession = session
     let turnIdx = 0
+    let speaker = playerId
 
     while (turnIdx < maxTurns && liveSession.status === 'active') {
-      const actionId = pickPlayerAction(
-        runtime.project,
-        liveSession,
-        playerId,
-        npcId,
-        policy,
-        seed,
-      )
-      if (!actionId) break
-
-      const evaluated = evaluateInteraction(
-        runtime.project,
-        runtime.project.actions.find((a) => a.id === actionId)!,
-        buildContext({
-          project: runtime.project,
-          session: liveSession,
-          actorId: playerId,
-          targetId: npcId,
-          currentActionId: actionId,
-        }),
-        turnIdx,
-      )
-      const state = evaluated.selection.status
-      const bucket = availabilityCounts[actionId] ?? {
-        available: 0,
-        risky: 0,
-        unavailable: 0,
-      }
-      if (state === 'blocked') bucket.unavailable++
-      else if (state === 'discouraged') bucket.risky++
-      else bucket.available++
-      availabilityCounts[actionId] = bucket
-
-      const result = runtime.performInteractionWithNpcReply({
+      const target = speaker === playerId ? npcId : playerId
+      const result = runtime.stepConversation({
         session: liveSession,
-        playerId,
-        npcId,
-        actionId,
-        turnIndexStart: turnIdx,
+        actorId: speaker,
+        targetId: target,
+        turnIndex: turnIdx,
       })
       if (!result.ok) break
-
       runtime = createSimulationRuntime(result.project)
       liveSession =
         runtime.project.sessions.find((s) => s.id === session.id) ?? liveSession
@@ -178,29 +90,31 @@ export function runBatch({
       totalTurns += result.turns.length
 
       for (const turn of result.turns) {
-        const name = turn.actionId
-        const tier = turn.execution?.outcomeTier ?? turn.outcomeTier
-        if (!tierCounts[name]) tierCounts[name] = {}
-        tierCounts[name][tier] = (tierCounts[name][tier] ?? 0) + 1
-        const ro = turn.reaction?.outcome
-        if (ro) reactionOutcomes[ro] = (reactionOutcomes[ro] ?? 0) + 1
-        if (turn.actorId === npcId && turn.actionId.includes('end')) npcEnds++
+        const tier = turn.outcomeTier
+        tierCounts[tier] = tierCounts[tier] ?? {}
+        const actId = turn.dialogueActId
+        tierCounts[tier]![actId] = (tierCounts[tier]![actId] ?? 0) + 1
+        plannerActCounts[actId] = (plannerActCounts[actId] ?? 0) + 1
+        const ro = turn.reaction?.outcome ?? 'neutral'
+        reactionOutcomes[ro] = (reactionOutcomes[ro] ?? 0) + 1
       }
-      unlockCounts[actionId] = (unlockCounts[actionId] ?? 0) + 1
-      if (result.sessionEnded) break
-      snapshot = result.project
+
+      if (result.sessionEnded) {
+        if (result.turns[0]?.actorId === npcId) npcEnds++
+        break
+      }
+      speaker = speaker === playerId ? npcId : playerId
     }
   }
 
-  const relAfter = snapshot.relationships.find(
-    (r) =>
-      r.sourceCharacterId === playerId && r.targetCharacterId === npcId,
+  const relAfter = createSimulationRuntime(snapshot).project.relationships.find(
+    (r) => r.sourceCharacterId === playerId && r.targetCharacterId === npcId,
   )
 
   return {
     tierCounts,
-    unlockCounts,
-    availabilityCounts,
+    unlockCounts: {},
+    plannerActCounts,
     reactionOutcomes,
     avgTurns: runs > 0 ? totalTurns / runs : 0,
     npcEndRate: runs > 0 ? npcEnds / runs : 0,

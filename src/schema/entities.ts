@@ -20,12 +20,15 @@ export const RepetitionPolicySchema = z.enum([
 ])
 
 export const SessionRepetitionSchema = z.object({
-  actionCounts: z.record(z.string(), z.number()).default({}),
+  actCounts: z.record(z.string(), z.number()).default({}),
+  lineCounts: z.record(z.string(), z.number()).default({}),
   topicCounts: z.record(z.string(), z.number()).default({}),
-  lastReactionByAction: z.record(z.string(), z.string()).default({}),
+  lastReactionByAct: z.record(z.string(), z.string()).default({}),
 })
 
-export const ActionMemoryCaptureSchema = z.object({
+export const DialogueActIntentSchema = z.string().min(1)
+
+export const DialogueActMemoryCaptureSchema = z.object({
   eventType: z.string(),
   contentTemplate: z.string(),
   importance: z.number().min(0).max(10).default(5),
@@ -33,6 +36,9 @@ export const ActionMemoryCaptureSchema = z.object({
   tiers: z.array(OutcomeTierSchema).default(['very_positive']),
   owner: z.enum(['target', 'actor', 'both']).default('target'),
 })
+
+/** @deprecated v17 alias */
+export const ActionMemoryCaptureSchema = DialogueActMemoryCaptureSchema
 
 export const CategoryDefinitionSchema = z.object({
   id: z.string(),
@@ -209,9 +215,11 @@ export const TopicParamSchema = z
   })
   .optional()
 
-export const ActionDefinitionSchema = z.object({
+export const DialogueActDefinitionSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** Communicative intent slug: ask, inform, joke, respond, … */
+  intent: DialogueActIntentSchema,
   description: z.string().default(''),
   categoryId: z.string().optional(),
   tags: z.array(z.string()).default([]),
@@ -223,6 +231,7 @@ export const ActionDefinitionSchema = z.object({
     op: 'AND',
     children: [],
   }),
+  baseWeight: z.number().min(0).max(100).default(10),
   baseScore: z.number().min(-15).max(15).default(0),
   effects: z.array(StateEffectSchema).default([]),
   narrative: NarrativeEffectsSchema,
@@ -232,32 +241,37 @@ export const ActionDefinitionSchema = z.object({
   endsConversation: z.boolean().default(false),
   repetitionPolicy: RepetitionPolicySchema.optional(),
   repetitionCooldownTurns: z.number().min(0).optional(),
-  memoryCapture: ActionMemoryCaptureSchema.optional(),
+  memoryCapture: DialogueActMemoryCaptureSchema.optional(),
 })
 
-export const DialogueLineRoleSchema = z.enum(['perform', 'respond'])
+/** @deprecated v17 alias */
+export const ActionDefinitionSchema = DialogueActDefinitionSchema
 
-export const DialogueTemplateSchema = z.object({
+export const DialogueLineSchema = z.object({
   id: z.string(),
   text: z.string(),
-  actionId: z.string().optional(),
+  dialogueActId: z.string(),
+  intent: DialogueActIntentSchema.optional(),
+  topics: z.array(z.string()).default([]),
+  tones: z.array(z.string()).default([]),
+  emotionalContext: z.array(z.string()).default([]),
+  socialContext: z.array(z.string()).default([]),
   outcomeTier: OutcomeTierSchema.optional(),
-  /** perform = line when doing the action; respond = reply after someone else acted */
-  lineRole: DialogueLineRoleSchema.default('perform'),
-  respondsToActionId: z.string().optional(),
-  tone: z.string().optional(),
+  conditions: ConditionNodeSchema.optional(),
+  respondsToIntent: z.string().optional(),
   tags: z.array(z.string()).default([]),
   enabled: z.boolean().default(true),
   sortOrder: z.number().default(0),
   isFallback: z.boolean().optional(),
-  conditions: ConditionNodeSchema.optional(),
   reactionOutcome: z.string().optional(),
-  /** Groups competing variants the runtime picks among (same slot). */
-  branchSlotId: z.string().optional(),
-  /** Short label in the branch tree (e.g. "Shy recipient", "After good delivery"). */
-  variantLabel: z.string().optional(),
-  templateEffectAdjustments: z.array(StateEffectSchema).optional(),
+  cooldownKey: z.string().optional(),
+  repetitionPolicy: RepetitionPolicySchema.optional(),
+  minFamiliarity: z.number().min(0).max(100).optional(),
+  lineEffectAdjustments: z.array(StateEffectSchema).optional(),
 })
+
+/** @deprecated v17 alias */
+export const DialogueTemplateSchema = DialogueLineSchema
 
 export const TraitAssignmentSchema = z.object({
   traitId: z.string(),
@@ -280,7 +294,7 @@ export const SkillLevelSchema = z.object({
 })
 
 export const EmotionalStateSchema = z.object({
-  /** Overall feeling; used for warm-greet gating and scoring. */
+  /** Overall feeling; used in scoring and display. */
   mood: z.number().min(-100).max(100).default(0),
   /** Sad (−) ↔ happy (+). */
   happiness: z.number().min(-100).max(100).default(0),
@@ -347,7 +361,13 @@ export const RelationshipSchema = z
 
 export const SessionNarrativeSchema = z.object({
   topicInterestId: z.string().optional(),
+  currentTopic: z.string().optional(),
   flags: z.array(z.string()).default([]),
+  recentIntentIds: z.array(z.string()).default([]),
+  openQuestionIds: z.array(z.string()).default([]),
+  lastSpeakerId: z.string().optional(),
+  engagement: z.number().min(0).max(100).optional(),
+  atmosphere: z.string().optional(),
   repetition: SessionRepetitionSchema.optional(),
 })
 
@@ -382,13 +402,18 @@ export const LlmSettingsSchema = z.object({
 
 export const DialogueSourceSchema = z.enum(['template', 'llm', 'llm_pending'])
 
-export const MoodThresholdsSchema = z.object({
-  /** Actor mood must be at least this to use warm greeting variants. */
-  warmGreeting: z.number().min(-100).max(100).default(15),
-})
+export const MoodThresholdsSchema = z
+  .object({
+    /** @deprecated warm greet removed in v18 */
+    warmGreeting: z.number().min(-100).max(100).optional(),
+  })
+  .default({})
 
 export const ProjectSettingsSchema = z.object({
-  moodThresholds: MoodThresholdsSchema.default({ warmGreeting: 15 }),
+  moodThresholds: MoodThresholdsSchema,
+  dialogueSourcePreference: z
+    .enum(['authored', 'llm_first'])
+    .default('authored'),
   tierThresholds: TierThresholdsSchema.default({
     negativeMax: 34,
     neutralMax: 64,
@@ -448,12 +473,26 @@ export const MemoryRecordSchema = z.object({
     .default({ enabled: true, ratePerDay: 0.05 }),
 })
 
+export const TurnPlannerSnapshotSchema = z.object({
+  dialogueActId: z.string(),
+  intent: z.string(),
+  topicId: z.string().optional(),
+  tone: z.string().optional(),
+  decision: z.enum(['continue', 'changeTopic', 'end']).default('continue'),
+  candidateLineIds: z.array(z.string()).default([]),
+})
+
 export const ConversationTurnSchema = z.object({
   id: z.string(),
   sessionId: z.string(),
   actorId: z.string(),
   targetId: z.string(),
-  actionId: z.string(),
+  dialogueActId: z.string(),
+  dialogueLineId: z.string().optional(),
+  interpretedIntent: z.string().optional(),
+  planner: TurnPlannerSnapshotSchema.optional(),
+  /** @deprecated use dialogueActId */
+  actionId: z.string().optional(),
   topicInterestId: z.string().optional(),
   /** @deprecated use execution.score */
   score: z.number(),
@@ -499,16 +538,21 @@ export const ConversationSessionSchema = z.object({
   endedAt: z.string().optional(),
   turnIds: z.array(z.string()).default([]),
   status: z.enum(['active', 'ended']).default('active'),
-  narrative: SessionNarrativeSchema.default({ flags: [] }),
+  narrative: SessionNarrativeSchema.default(() => ({
+    flags: [],
+    recentIntentIds: [],
+    openQuestionIds: [],
+  })),
 })
 
-export const SCHEMA_VERSION = 17
+export const SCHEMA_VERSION = 18
 
 export const ProjectOriginSchema = z.enum([
   'starter',
   'custom',
   'master',
   'master_lite',
+  'library_v3',
 ])
 
 export const ProjectSchema = z.object({
@@ -530,8 +574,12 @@ export const ProjectSchema = z.object({
   ageBrackets: z.array(IdentityOptionDefinitionSchema).default([]),
   genders: z.array(IdentityOptionDefinitionSchema).default([]),
   sexualAttractions: z.array(IdentityOptionDefinitionSchema).default([]),
-  actions: z.array(ActionDefinitionSchema).default([]),
-  dialogueTemplates: z.array(DialogueTemplateSchema).default([]),
+  dialogueActs: z.array(DialogueActDefinitionSchema).default([]),
+  dialogueLines: z.array(DialogueLineSchema).default([]),
+  /** @deprecated v17 */
+  actions: z.array(ActionDefinitionSchema).default([]).optional(),
+  /** @deprecated v17 */
+  dialogueTemplates: z.array(DialogueTemplateSchema).default([]).optional(),
   characters: z.array(CharacterSchema).default([]),
   relationships: z.array(RelationshipSchema).default([]),
   memories: z.array(MemoryRecordSchema).default([]),
@@ -555,9 +603,13 @@ export type RelationshipPropertyDefinition = z.infer<
 export type SkillCategoryDefinition = z.infer<
   typeof SkillCategoryDefinitionSchema
 >
-export type ActionDefinition = z.infer<typeof ActionDefinitionSchema>
+export type DialogueActDefinition = z.infer<typeof DialogueActDefinitionSchema>
+/** @deprecated v17 alias */
+export type ActionDefinition = DialogueActDefinition
+export type DialogueLine = z.infer<typeof DialogueLineSchema>
+/** @deprecated v17 alias */
+export type DialogueTemplate = DialogueLine
 export type SessionNarrative = z.infer<typeof SessionNarrativeSchema>
-export type DialogueTemplate = z.infer<typeof DialogueTemplateSchema>
 export type Relationship = z.infer<typeof RelationshipSchema>
 export type ConversationSession = z.infer<typeof ConversationSessionSchema>
 export type ConversationTurn = z.infer<typeof ConversationTurnSchema>

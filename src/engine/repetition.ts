@@ -1,23 +1,27 @@
 import type { EvalContext } from './conditions'
-import type { ActionDefinition, ConversationSession, Project } from '../schema/entities'
+import type {
+  ConversationSession,
+  DialogueActDefinition,
+  DialogueLine,
+  Project,
+} from '../schema/entities'
 
 export function effectiveRepetitionPolicy(
-  action: ActionDefinition,
+  act: DialogueActDefinition,
 ): 'none' | 'diminishing' | 'cooldown' | 'rule_only' {
-  return action.repetitionPolicy ?? 'cooldown'
+  return act.repetitionPolicy ?? 'cooldown'
 }
 
-/** Actor-owned turns after the last time they used this action in the session. */
 export function actorTurnsSinceLastUse(
   turns: EvalContext['sessionTurns'],
   actorId: string,
-  actionId: string,
+  dialogueActId: string,
 ): number | null {
   if (!turns?.length) return null
   let lastIndex = -1
   for (let i = 0; i < turns.length; i++) {
     const t = turns[i]!
-    if (t.actorId === actorId && t.actionId === actionId) lastIndex = i
+    if (t.actorId === actorId && t.dialogueActId === dialogueActId) lastIndex = i
   }
   if (lastIndex < 0) return null
   let actorTurns = 0
@@ -28,32 +32,24 @@ export function actorTurnsSinceLastUse(
 }
 
 export function repetitionBlockReason(
-  action: ActionDefinition,
+  act: DialogueActDefinition,
   ctx: EvalContext,
 ): string | null {
-  const policy = effectiveRepetitionPolicy(action)
+  const policy = effectiveRepetitionPolicy(act)
   if (policy === 'none' || policy === 'rule_only') return null
 
-  if (
-    ctx.ownLastActionId &&
-    ctx.ownLastActionId === action.id &&
-    ctx.currentActionId === action.id
-  ) {
-    return `You already used “${action.name}” on your last turn.`
-  }
-
   const turns = ctx.sessionTurns ?? []
-  const since = actorTurnsSinceLastUse(turns, ctx.actor.id, action.id)
+  const since = actorTurnsSinceLastUse(turns, ctx.actor.id, act.id)
 
   if (policy === 'cooldown') {
     if (since === null) return null
-    const waitTurns = action.repetitionCooldownTurns
+    const waitTurns = act.repetitionCooldownTurns
     if (waitTurns == null) {
-      return `You already used “${action.name}” in this chat.`
+      return `Already used “${act.name}” in this chat.`
     }
     if (waitTurns <= 0) return null
     if (since < waitTurns) {
-      return `Wait ${waitTurns - since} more of your turn(s) before using “${action.name}” again.`
+      return `Wait ${waitTurns - since} more turn(s) before “${act.name}” again.`
     }
     return null
   }
@@ -63,33 +59,50 @@ export function repetitionBlockReason(
 
 export function updateSessionRepetition(
   session: ConversationSession,
-  action: ActionDefinition,
+  act: DialogueActDefinition,
+  line: DialogueLine | undefined,
   reactionOutcome?: string,
+  planIntent?: string,
 ): ConversationSession {
   const rep = session.narrative?.repetition ?? {
-    actionCounts: {},
+    actCounts: {},
+    lineCounts: {},
     topicCounts: {},
-    lastReactionByAction: {},
+    lastReactionByAct: {},
   }
-  const actionCounts = { ...rep.actionCounts }
-  actionCounts[action.id] = (actionCounts[action.id] ?? 0) + 1
+  const actCounts = { ...rep.actCounts }
+  actCounts[act.id] = (actCounts[act.id] ?? 0) + 1
+  const lineCounts = { ...rep.lineCounts }
+  if (line) {
+    lineCounts[line.id] = (lineCounts[line.id] ?? 0) + 1
+  }
   const topicCounts = { ...rep.topicCounts }
-  for (const tag of action.tags) {
+  for (const tag of [...act.tags, ...(line?.topics ?? [])]) {
     topicCounts[tag] = (topicCounts[tag] ?? 0) + 1
   }
-  const lastReactionByAction = { ...rep.lastReactionByAction }
+  const lastReactionByAct = { ...rep.lastReactionByAct }
   if (reactionOutcome) {
-    lastReactionByAction[action.id] = reactionOutcome
+    lastReactionByAct[act.id] = reactionOutcome
   }
+
+  const recentIntentIds = [
+    ...(session.narrative?.recentIntentIds ?? []),
+    planIntent ?? act.intent,
+  ].slice(-8)
+
   return {
     ...session,
     narrative: {
       ...session.narrative,
       flags: session.narrative?.flags ?? [],
+      lastSpeakerId: undefined,
+      currentTopic: line?.topics[0] ?? session.narrative?.currentTopic,
+      recentIntentIds,
       repetition: {
-        actionCounts,
+        actCounts,
+        lineCounts,
         topicCounts,
-        lastReactionByAction,
+        lastReactionByAct,
       },
     },
   }
@@ -98,15 +111,14 @@ export function updateSessionRepetition(
 export function repetitionPenalty(
   _project: Project,
   session: ConversationSession,
-  action: ActionDefinition,
+  act: DialogueActDefinition,
 ): number {
-  if (action.repetitionPolicy === 'none') return 0
-  const count =
-    session.narrative?.repetition?.actionCounts?.[action.id] ?? 0
-  if (action.repetitionPolicy === 'cooldown') {
-    return count >= (action.repetitionCooldownTurns ?? 0) ? -5 * count : 0
+  if (act.repetitionPolicy === 'none') return 0
+  const count = session.narrative?.repetition?.actCounts?.[act.id] ?? 0
+  if (act.repetitionPolicy === 'cooldown') {
+    return count >= (act.repetitionCooldownTurns ?? 0) ? -5 * count : 0
   }
-  if (action.repetitionPolicy === 'diminishing') {
+  if (act.repetitionPolicy === 'diminishing') {
     return -2 * Math.max(0, count - 1)
   }
   return 0

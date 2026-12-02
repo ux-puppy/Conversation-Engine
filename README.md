@@ -1,30 +1,43 @@
 # Conversation Engine
 
-A conversation design studio for social RPG-style simulations. Authors configure **definition libraries**, **interactions**, **dialogue**, and **relationships**, then play turns in **Simulation** or stress-test in **Balance**.
+A conversation design studio for social RPG-style simulations. Authors configure **definition libraries**, **dialogue acts**, **dialogue lines**, and **relationships**, then run autonomous multi-turn chats in **Simulation** or batch in **Balance**.
 
-## Runtime (schema v17)
+## Runtime (schema v18)
 
-The simulation loop follows a modular social engine under `src/simulation/`:
+The simulation loop is planner-driven under `src/simulation/`:
 
-1. **Social context** — character, emotion, relationship state  
-2. **Interaction selection** — eligibility + suitability scoring  
-3. **Execution** — delivery score, outcome tier, dialogue (template or LLM)  
-4. **Reaction** — recipient disposition from relationship, mood, memory  
-5. **Outcome** — apply interaction effects  
-6. **State update** — characters, relationships, memories, session  
-7. **Turn order** — next speaker or end conversation  
+1. **Context** — `buildContext`: characters, emotions, relationships, session narrative  
+2. **Planner** — `planTurn`: choose `dialogueActId`, topic, tone (`forceDialogueActId` in debug UI)  
+3. **Retrieval** — `retrieveDialogueLine`: metadata scoring over `dialogueLines`  
+4. **Validation** — `validateLine`: repetition and gates  
+5. **Execution** — delivery score and outcome tier  
+6. **Reaction** — listener disposition from line intent / tone / topics  
+7. **Outcome + memory** — effects and optional capture  
+8. **State** — apply turn; alternate speakers until an `endsConversation` act or cap  
 
-Use `createSimulationRuntime(project)` as the public API (Simulation, Balance, and embedders).
+Public API: `createSimulationRuntime(project)` with `performPlannedTurn` / `stepConversation`.
 
-Removed authoring surfaces: Conversation Rules, Reaction profiles, Narrative flags, Logic tree (replaced by action-level eligibility, effects, and `memoryCapture` on interactions).
+| Module | Path |
+|--------|------|
+| Planner | `src/planner/` |
+| Retrieval | `src/dialogue/retrieve.ts` |
+| Acts DB | `src/simulation/acts/` |
+| Reaction | `src/simulation/reaction/` |
+| Memory | `src/simulation/memory/` |
+| Persistence | `src/persistence/` (starter v18: 200+ lines) |
 
-Projects below schema **17** are replaced with a fresh starter project on load (hard break from the legacy availability/delivery/reception pipeline).
+Authoring: **Dialogue acts** = taxonomy only (no action grid in play). **Dialogue** = line library. Legacy branch-tree authoring is removed.
+
+**Presets**: **Library for V3** (full arts-center cast, 300+ lines, planner acts) and a smaller **Starter** demo.
+
+Projects below schema **18** are replaced with the v18 starter on load.
+
+Docs: [`docs/dialogue-line-format.md`](docs/dialogue-line-format.md), [`docs/extending-acts.md`](docs/extending-acts.md).
 
 ## Stack
 
 - React + Vite + TypeScript  
 - Zustand + Dexie (local project storage)  
-- Modular simulation in `src/simulation/`  
 
 ## Commands
 
@@ -32,4 +45,5 @@ Projects below schema **17** are replaced with a fresh starter project on load (
 npm install
 npm run dev
 npm test
+npm run build
 ```

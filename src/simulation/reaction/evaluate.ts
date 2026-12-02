@@ -1,5 +1,5 @@
 import { romanticIdentityScoreBonus } from '../../schema/characterIdentity'
-import type { ActionDefinition, Project } from '../../schema/entities'
+import type { DialogueActDefinition, Project } from '../../schema/entities'
 import type { ReactionOutcome, TurnReactionResult } from '../../schema/turn'
 import type { EvalContext } from '../../engine/conditions'
 import { memoryContextScore } from '../../engine/memory'
@@ -11,11 +11,18 @@ function dispositionToOutcome(disposition: number): ReactionOutcome {
   return 'mixed'
 }
 
+export type UtteranceMeta = {
+  intent: string
+  topics: string[]
+  tones: string[]
+}
+
 export function evaluateReaction(
   project: Project,
-  action: ActionDefinition,
+  act: DialogueActDefinition,
   ctx: EvalContext,
   executionScore: number,
+  utterance?: UtteranceMeta,
 ): TurnReactionResult {
   const breakdown: TurnReactionResult['breakdown'] = []
   const relBa = ctx.relationshipBa
@@ -47,9 +54,23 @@ export function evaluateReaction(
     {
       label: 'romantic_compatibility',
       value:
-        romanticIdentityScoreBonus(ctx.actor, ctx.target, action.tags, project) *
+        romanticIdentityScoreBonus(ctx.actor, ctx.target, act.tags, project) *
         10,
       weight: 0.6,
+    },
+    {
+      label: 'utterance_intent_fit',
+      value:
+        utterance?.intent === 'joke'
+          ? (ctx.target.socialPreferenceValues.find(
+              (p) =>
+                project.preferences.find((x) => x.id === p.preferenceId)
+                  ?.name === 'Enjoys humour',
+            )?.value ?? 0) * 15
+          : utterance?.intent === 'disclose'
+            ? -5
+            : 0,
+      weight: 0.7,
     },
     {
       label: 'target_memories',

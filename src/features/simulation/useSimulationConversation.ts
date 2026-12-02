@@ -1,26 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { evaluateEligibility } from '../../engine/conditions'
 import { ensureRelationships } from '../../engine/effects'
-import {
-  lastOpponentTurn,
-  rankReplyActions,
-} from '../../dialogue/conversationFlow'
-import { selectOpeningInteractionForCharacter } from '../../simulation/autonomy/selectInteraction'
 import { createSimulationRuntime } from '../../simulation'
-import { buildContext } from '../../simulation/infrastructure/buildContext'
-import { evaluateInteraction } from '../../simulation/interactions/evaluator'
-import type { InteractionSelectionResult } from '../../schema/turn'
-import {
-  generateNpcLine,
-  getLlmUnavailableReason,
-  isLlmAvailable,
-} from '../../llm/generateNpcLine'
-import { shouldShowLlmTurnError } from '../../llm/llmAvailability'
 import { newId } from '../../schema/ids'
-import type { ActionDefinition, ConversationSession } from '../../schema/entities'
+import type { ConversationSession } from '../../schema/entities'
 import { useProjectStore } from '../../store/projectStore'
 import { useSimulationUiStore } from '../../store/simulationUiStore'
+import { defaultSessionNarrative } from '../../engine/narrative'
+
+const AUTOPLAY_MS_PER_TURN = 100
 
 export function useSimulationConversation() {
   const project = useProjectStore((s) => s.project)
@@ -32,12 +20,9 @@ export function useSimulationConversation() {
   const setDockComposingNew = useSimulationUiStore((s) => s.setDockComposingNew)
   const expandedTurn = useSimulationUiStore((s) => s.expandedTurn)
   const setExpandedTurn = useSimulationUiStore((s) => s.setExpandedTurn)
-  const whyActionId = useSimulationUiStore((s) => s.whyActionId)
-  const setWhyActionId = useSimulationUiStore((s) => s.setWhyActionId)
-  const topicPick = useSimulationUiStore((s) => s.topicPick)
-  const setTopicPick = useSimulationUiStore((s) => s.setTopicPick)
-  const generatingTurnId = useSimulationUiStore((s) => s.generatingTurnId)
-  const setGeneratingTurnId = useSimulationUiStore((s) => s.setGeneratingTurnId)
+  const debugForceActId = useSimulationUiStore((s) => s.debugForceActId)
+  const setDebugForceActId = useSimulationUiStore((s) => s.setDebugForceActId)
+  const autoPlay = useSimulationUiStore((s) => s.autoPlay)
 
   const scrollAnchorRef = useRef<HTMLDivElement>(null)
 
@@ -62,213 +47,91 @@ export function useSimulationConversation() {
   const npc = project?.characters.find((c) => c.id === npcId)
   const isLive = session?.status === 'active'
 
-  const llmUnavailableReason = project
-    ? getLlmUnavailableReason(project)
-    : null
-
-  type UiAvailability = {
-    state: 'available' | 'risky' | 'unavailable'
-    reasons: string[]
-    riskPenalty?: number
-    requirements: []
-  }
-
-  function toUiAvailability(
-    selection: InteractionSelectionResult,
-  ): UiAvailability {
-    if (selection.status === 'blocked') {
-      return { state: 'unavailable', reasons: selection.reasons, requirements: [] }
-    }
-    if (selection.status === 'discouraged') {
-      return {
-        state: 'risky',
-        reasons: selection.reasons,
-        riskPenalty: 8,
-        requirements: [],
-      }
-    }
-    return { state: 'available', reasons: [], requirements: [] }
-  }
-
-  const availabilityMap = useMemo(() => {
-    if (!project || !player || !npc || !session || !isLive)
-      return new Map<string, UiAvailability>()
-    const liveSession = {
-      ...session,
-      narrative: session.narrative ?? { flags: [] },
-    }
-    const map = new Map<string, UiAvailability>()
-    for (const action of project.actions) {
-      const evalCtx = buildContext({
-        project,
-        session: liveSession,
-        actorId: player.id,
-        targetId: npc.id,
-        currentActionId: action.id,
-      })
-      const evaluated = evaluateInteraction(
-        project,
-        action,
-        evalCtx,
-        turns.length,
-      )
-      map.set(action.id, toUiAvailability(evaluated.selection))
-    }
-    return map
-  }, [project, player, npc, session, isLive, turns.length])
-
-  const eligibilityMap = useMemo(() => {
-    const map = new Map<string, ReturnType<typeof evaluateEligibility>>()
-    for (const [id, avail] of availabilityMap) {
-      map.set(id, {
-        eligible: avail.state !== 'unavailable',
-        reasons: avail.state === 'unavailable' ? avail.reasons : [],
-      } as ReturnType<typeof evaluateEligibility>)
-    }
-    return map
-  }, [availabilityMap])
-
-  const playerTurnCount = turns.filter((t) => t.actorId === playerId).length
-  const mustOpenWithInitiative =
-    isLive && playerTurnCount === 0 && !turns.some((t) => t.actorId === npcId)
-
-  const replyContext = useMemo(() => {
-    if (!project || !session || !player || !isLive) return null
-    const opp = lastOpponentTurn(project, session, player.id)
-    if (!opp) return null
-    const action = project.actions.find((a) => a.id === opp.actionId)
-    if (!action) return null
-    return {
-      triggerId: action.id,
-      triggerName: action.name,
-      lastLine: opp.renderedDialogue,
-    }
-  }, [project, session, player, isLive, turns])
-
-  const { actionsByCategory, replyActions } = useMemo(() => {
-    if (!project) {
-      return {
-        actionsByCategory: new Map<string, ActionDefinition[]>(),
-        replyActions: [] as ActionDefinition[],
-      }
-    }
-    const flat: ActionDefinition[] = []
-    const masterLite = project.origin === 'master_lite'
-    for (const a of project.actions.filter((x) => x.enabled)) {
-      if (mustOpenWithInitiative && !a.tags.includes('initiative')) {
-        continue
-      }
-      if (
-        masterLite &&
-        isLive &&
-        playerTurnCount > 0 &&
-        a.tags.includes('starting')
-      ) {
-        continue
-      }
-      const elig = eligibilityMap.get(a.id)
-      if (isLive && elig && !elig.eligible) continue
-      flat.push(a)
-    }
-    const { reply, other } = rankReplyActions(
-      project,
-      flat,
-      replyContext?.triggerId ?? null,
-    )
-    const map = new Map<string, ActionDefinition[]>()
-    for (const a of other) {
-      const cat =
-        project.categories.find((c) => c.id === a.categoryId)?.name ?? 'Other'
-      if (!map.has(cat)) map.set(cat, [])
-      map.get(cat)!.push(a)
-    }
-    return { actionsByCategory: map, replyActions: reply }
-  }, [
-    project,
-    eligibilityMap,
-    isLive,
-    mustOpenWithInitiative,
-    playerTurnCount,
-    replyContext?.triggerId,
-  ])
-
-  const eligibleCount = useMemo(() => {
-    if (!project) return 0
-    let n = 0
-    const masterLite = project.origin === 'master_lite'
-    for (const a of project.actions) {
-      if (!a.enabled) continue
-      if (mustOpenWithInitiative && !a.tags.includes('initiative')) {
-        continue
-      }
-      if (
-        masterLite &&
-        isLive &&
-        playerTurnCount > 0 &&
-        a.tags.includes('starting')
-      ) {
-        continue
-      }
-      if (eligibilityMap.get(a.id)?.eligible) n++
-    }
-    return n
-  }, [project, eligibilityMap, isLive, mustOpenWithInitiative, playerTurnCount])
-
   const rels =
     player && npc && project
       ? ensureRelationships(project, player.id, npc.id)
       : null
 
+  const nextSpeakerId = useMemo(() => {
+    if (!session || !isLive) return null
+    const last = turns[turns.length - 1]
+    if (!last) return session.initiatorId
+    return last.actorId === playerId ? npcId : playerId
+  }, [session, turns, playerId, npcId, isLive])
+
   useEffect(() => {
     scrollAnchorRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [turns.length, sessionId])
+  }, [turns.length])
 
-  const requestNpcLineGeneration = useCallback(
-    async (npcTurnId: string, playerTurnId: string) => {
-      if (!sessionId) return
-      setGeneratingTurnId(npcTurnId)
-      try {
-        const snap = useProjectStore.getState().project
-        const sess = snap?.sessions.find((s) => s.id === sessionId)
-        if (!snap || !sess) return
-        const npcTurn = snap.turns.find((t) => t.id === npcTurnId)
-        const playerTurn = snap.turns.find((t) => t.id === playerTurnId)
-        if (!npcTurn || !playerTurn) return
+  function applyRuntimeResult(np: typeof project) {
+    if (!np) return
+    patchProject((p) => {
+      p.characters = np.characters
+      p.relationships = np.relationships
+      p.turns = np.turns
+      p.sessions = np.sessions
+      p.memories = np.memories
+      p.updatedAt = np.updatedAt
+    })
+  }
 
-        const result = await generateNpcLine(snap, sess, npcTurn, playerTurn)
-        patchProject((p) => {
-          const t = p.turns.find((x) => x.id === npcTurnId)
-          if (!t) return
-          if (result.ok) {
-            t.renderedDialogue = result.text
-            t.dialogueSource = 'llm'
-            delete t.llmError
-          } else {
-            t.dialogueSource = 'template'
-            delete t.llmError
-            if (shouldShowLlmTurnError(result.error, p)) {
-              t.llmError = result.error
-            }
-            if (t.templateDialogue) t.renderedDialogue = t.templateDialogue
-          }
-        })
-      } finally {
-        setGeneratingTurnId((cur) => (cur === npcTurnId ? null : cur))
-      }
+  const stepTurn = useCallback(
+    (actorId?: string) => {
+      if (!session || !player || !npc || !project || !isLive) return
+      const speaker = actorId ?? nextSpeakerId
+      if (!speaker) return
+      const target = speaker === playerId ? npcId : playerId
+
+      const freshProject = structuredClone(useProjectStore.getState().project!)
+      const freshSession = freshProject.sessions.find((s) => s.id === session.id)
+      if (!freshSession) return
+
+      const runtime = createSimulationRuntime(freshProject)
+      const planOptions =
+        speaker === playerId && debugForceActId
+          ? { forceDialogueActId: debugForceActId }
+          : undefined
+
+      const result = runtime.stepConversation({
+        session: freshSession,
+        actorId: speaker,
+        targetId: target,
+        turnIndex: turns.length,
+        planOptions,
+      })
+
+      if (!result.ok) return
+      applyRuntimeResult(result.project)
+      setExpandedTurn(result.turns.at(-1)?.id ?? null)
+      if (speaker === playerId) setDebugForceActId(null)
     },
-    [patchProject, sessionId, setGeneratingTurnId],
+    [
+      session,
+      player,
+      npc,
+      project,
+      isLive,
+      nextSpeakerId,
+      playerId,
+      npcId,
+      turns.length,
+      debugForceActId,
+      patchProject,
+      setExpandedTurn,
+      setDebugForceActId,
+    ],
   )
 
-  function runRegenerateNpcLine(npcTurnId: string, playerTurnId: string) {
-    patchProject((p) => {
-      const t = p.turns.find((x) => x.id === npcTurnId)
-      if (!t) return
-      t.templateDialogue = t.templateDialogue ?? t.renderedDialogue
-      t.dialogueSource = 'llm_pending'
-      delete t.llmError
-    })
-    void requestNpcLineGeneration(npcTurnId, playerTurnId)
-  }
+  const stepExchange = useCallback(() => {
+    stepTurn(playerId)
+    setTimeout(() => stepTurn(npcId), 0)
+  }, [stepTurn, playerId, npcId])
+
+  useEffect(() => {
+    if (!autoPlay || !isLive || !nextSpeakerId) return
+    const t = setTimeout(() => stepTurn(), AUTOPLAY_MS_PER_TURN)
+    return () => clearTimeout(t)
+  }, [autoPlay, isLive, nextSpeakerId, turns.length, stepTurn])
 
   function endSession() {
     if (!sessionId) return
@@ -285,167 +148,49 @@ export function useSimulationConversation() {
     setDockComposingNew(false)
     setOpenSessionId(null)
     setExpandedTurn(null)
-    setTopicPick(null)
-    setWhyActionId(null)
-  }
-
-  function requestAction(actionId: string) {
-    const action = project?.actions.find((a) => a.id === actionId)
-    if (action?.topicParam) {
-      setTopicPick({ actionId })
-      return
-    }
-    runAction(actionId)
-  }
-
-  function runAction(actionId: string, topicInterestId?: string) {
-    if (!session || !player || !npc || !project || !isLive) return
-    if (generatingTurnId) return
-    setTopicPick(null)
-    const storeProject = useProjectStore.getState().project!
-    const freshProject = structuredClone(storeProject)
-    const freshSession = freshProject.sessions.find((s) => s.id === session.id)
-    if (!freshSession) return
-
-    const runtime = createSimulationRuntime(freshProject)
-    const result = runtime.performInteractionWithNpcReply({
-      session: freshSession,
-      playerId: player.id,
-      npcId: npc.id,
-      actionId,
-      turnIndexStart: turns.length,
-      topicInterestId,
-    })
-
-    if (!result.ok) return
-
-    const playerTurn = result.turns[0]
-    const npcTurn = result.turns.length > 1 ? result.turns[1] : undefined
-
-    patchProject((p) => {
-      const np = result.project
-      p.characters = np.characters
-      p.relationships = np.relationships
-      p.turns = np.turns
-      p.sessions = np.sessions
-      p.memories = np.memories
-      p.updatedAt = np.updatedAt
-
-      const sess = p.sessions.find((s) => s.id === session.id)
-      if (sess && npcTurn) {
-        const stored = p.turns.find((t) => t.id === npcTurn.id)
-        if (stored) {
-          if (isLlmAvailable(p)) {
-            stored.templateDialogue = npcTurn.renderedDialogue
-            stored.dialogueSource = 'llm_pending'
-          } else {
-            stored.dialogueSource = 'template'
-            const reason = getLlmUnavailableReason(p)
-            if (reason && shouldShowLlmTurnError(reason, p)) {
-              stored.llmError = reason
-            }
-          }
-        }
-      }
-      if (result.sessionEnded && sess) {
-        sess.status = 'ended'
-        sess.endedAt = new Date().toISOString()
-      }
-    })
-
-    if (
-      npcTurn &&
-      playerTurn &&
-      isLlmAvailable(useProjectStore.getState().project!)
-    ) {
-      void requestNpcLineGeneration(npcTurn.id, playerTurn.id)
-    }
-
-    const last = result.turns.at(-1)
-    if (last) setExpandedTurn(last.id)
+    setDebugForceActId(null)
   }
 
   function startSession(
-    playerId: string,
+    playerCharacterId: string,
     otherId: string,
     options?: { opening?: 'player' | 'npc' },
   ) {
-    if (!playerId || !otherId || playerId === otherId) return
+    if (!playerCharacterId || !otherId || playerCharacterId === otherId) return
     const newSession: ConversationSession = {
       id: newId('session'),
-      participantIds: [playerId, otherId],
-      initiatorId: playerId,
+      participantIds: [playerCharacterId, otherId],
+      initiatorId: playerCharacterId,
       startedAt: new Date().toISOString(),
       turnIds: [],
       status: 'active',
-      narrative: { flags: [] },
+      narrative: defaultSessionNarrative(),
     }
     const opening = options?.opening ?? 'player'
 
-    if (opening === 'player') {
-      patchProject((p) => {
-        p.sessions.push(newSession)
-      })
-      setDockComposingNew(false)
-      setOpenSessionId(newSession.id)
-      setExpandedTurn(null)
-      return
-    }
-
-    const freshProject = structuredClone(useProjectStore.getState().project!)
-    freshProject.sessions.push(newSession)
-    const runtime = createSimulationRuntime(freshProject)
-    const ctx = buildContext({
-      project: freshProject,
-      session: newSession,
-      actorId: otherId,
-      targetId: playerId,
-    })
-    const actionId = selectOpeningInteractionForCharacter(
-      freshProject,
-      ctx,
-      newSession.id,
-      0,
-    )
-    if (!actionId) {
-      patchProject((p) => {
-        p.sessions.push(newSession)
-      })
-      setDockComposingNew(false)
-      setOpenSessionId(newSession.id)
-      setExpandedTurn(null)
-      return
-    }
-
-    const result = runtime.performInteraction({
-      session: newSession,
-      actorId: otherId,
-      targetId: playerId,
-      actionId,
-      turnIndex: 0,
-    })
-    if (!result.ok) {
-      patchProject((p) => {
-        p.sessions.push(newSession)
-      })
-      setDockComposingNew(false)
-      setOpenSessionId(newSession.id)
-      setExpandedTurn(null)
-      return
-    }
-
     patchProject((p) => {
-      const np = result.project
-      p.characters = np.characters
-      p.relationships = np.relationships
-      p.turns = np.turns
-      p.sessions = np.sessions
-      p.memories = np.memories
-      p.updatedAt = np.updatedAt
+      p.sessions.push(newSession)
     })
     setDockComposingNew(false)
     setOpenSessionId(newSession.id)
-    setExpandedTurn(result.turn.id)
+    setExpandedTurn(null)
+
+    if (opening === 'npc') {
+      setTimeout(() => {
+        const fresh = structuredClone(useProjectStore.getState().project!)
+        const sess = fresh.sessions.find((s) => s.id === newSession.id)
+        if (!sess) return
+        const rt = createSimulationRuntime(fresh)
+        const r = rt.stepConversation({
+          session: sess,
+          actorId: otherId,
+          targetId: playerCharacterId,
+          turnIndex: 0,
+        })
+        if (r.ok) applyRuntimeResult(r.project)
+        if (r.ok) setExpandedTurn(r.turns[0]?.id ?? null)
+      }, 0)
+    }
   }
 
   return {
@@ -459,27 +204,18 @@ export function useSimulationConversation() {
     player,
     npc,
     isLive,
-    llmUnavailableReason,
-    eligibilityMap,
-    availabilityMap,
-    actionsByCategory,
-    replyActions,
-    replyContext,
-    eligibleCount,
     rels,
     expandedTurn,
     setExpandedTurn,
-    whyActionId,
-    setWhyActionId,
-    topicPick,
-    setTopicPick,
-    generatingTurnId,
     scrollAnchorRef,
+    nextSpeakerId,
+    stepTurn,
+    stepExchange,
+    debugForceActId,
+    setDebugForceActId,
+    autoPlay,
     endSession,
     leaveChat,
-    requestAction,
-    runAction,
-    runRegenerateNpcLine,
     startSession,
   }
 }

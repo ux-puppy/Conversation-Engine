@@ -2,8 +2,8 @@ import type { Project } from '../schema/entities'
 import {
   buildDefaultSkillCategories,
   skillCategoryIdForName,
-} from './masterLibrary/buildSkillCategories'
-import { mergeById } from './masterLite/sampleFraction'
+} from './defaults/buildSkillCategories'
+import { mergeById } from './mergeById'
 
 function mergeBuiltinCategories(
   existing: Project['skillCategories'],

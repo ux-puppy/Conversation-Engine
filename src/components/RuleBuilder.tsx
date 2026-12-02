@@ -297,7 +297,7 @@ function ConditionLeafEditor({
               value={leaf.refId ?? ''}
               options={
                 leaf.subject === 'sessionAction'
-                  ? project.actions.map((a) => ({
+                  ? project.dialogueActs.map((a) => ({
                       value: a.id,
                       label: a.name,
                     }))
@@ -351,7 +351,7 @@ function ConditionLeafEditor({
               <CompactSelect
                 className="w-full"
                 value={String(leaf.value)}
-                options={project.actions.map((a) => ({
+                options={project.dialogueActs.map((a) => ({
                   value: a.id,
                   label: a.name,
                 }))}

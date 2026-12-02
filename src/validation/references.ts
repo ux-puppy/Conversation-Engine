@@ -127,7 +127,7 @@ export function findDependents(
       })
     }
   }
-  for (const a of project.actions) {
+  for (const a of project.dialogueActs) {
     for (const eff of a.effects) {
       if (eff.field === refId)
         deps.push({
@@ -177,23 +177,23 @@ export function findDependents(
         field: 'eligibility',
       })
   }
-  for (const d of project.dialogueTemplates) {
-    if (d.actionId === refId)
+  for (const d of project.dialogueLines) {
+    if (d.dialogueActId === refId)
       deps.push({
         entityType: 'dialogue',
         entityId: d.id,
         entityName: d.text.slice(0, 40),
         field: 'actionId',
       })
-    if (d.respondsToActionId === refId)
+    if (d.respondsToIntent && d.dialogueActId === refId)
       deps.push({
         entityType: 'dialogue',
         entityId: d.id,
         entityName: d.text.slice(0, 40),
-        field: 'respondsToActionId',
+        field: 'respondsToIntent',
       })
   }
-  for (const a of project.actions) {
+  for (const a of project.dialogueActs) {
     const n = a.narrative
     for (const fid of [
       ...(n?.addSessionFlags ?? []),
@@ -237,7 +237,7 @@ type RefCollection =
   | 'skills'
   | 'preferences'
   | 'interests'
-  | 'actions'
+  | 'dialogueActs'
   | 'categories'
   | 'ageBrackets'
   | 'genders'
@@ -249,7 +249,7 @@ function exists(project: Project, collection: RefCollection, id: string): boolea
     skills: project.skills,
     preferences: project.preferences,
     interests: project.interests,
-    actions: project.actions,
+    dialogueActs: project.dialogueActs,
     categories: project.categories,
     ageBrackets: project.ageBrackets,
     genders: project.genders,
@@ -328,13 +328,12 @@ export function validateProject(project: Project): ReferenceIssue[] {
       }
     }
   }
-  for (const a of project.actions) {
+  for (const a of project.dialogueActs) {
     if (!a.endsConversation) {
-      const hasPerform = project.dialogueTemplates.some(
+      const hasPerform = project.dialogueLines.some(
         (d) =>
           d.enabled &&
-          (d.lineRole ?? 'perform') === 'perform' &&
-          d.actionId === a.id &&
+          d.dialogueActId === a.id &&
           !d.isFallback,
       )
       if (!hasPerform) {
@@ -379,34 +378,35 @@ export function validateProject(project: Project): ReferenceIssue[] {
         message: 'Missing narrative topic interest',
       })
   }
-  for (const d of project.dialogueTemplates) {
-    if (d.actionId && !exists(project, 'actions', d.actionId))
+  for (const d of project.dialogueLines) {
+    if (d.dialogueActId && !exists(project, 'dialogueActs', d.dialogueActId))
       issues.push({
         severity: 'error',
         entityType: 'dialogue',
         entityId: d.id,
         entityName: d.text.slice(0, 30),
-        refId: d.actionId,
+        refId: d.dialogueActId,
         message: 'Missing action reference',
       })
-    if (
-      d.respondsToActionId &&
-      !exists(project, 'actions', d.respondsToActionId)
-    )
-      issues.push({
-        severity: 'error',
-        entityType: 'dialogue',
-        entityId: d.id,
-        entityName: d.text.slice(0, 30),
-        refId: d.respondsToActionId,
-        message: 'Missing responds-to action reference',
-      })
+    if (d.respondsToIntent) {
+      const act = project.dialogueActs.find((a) => a.intent === d.respondsToIntent)
+      if (!act) {
+        issues.push({
+          severity: 'warning',
+          entityType: 'dialogue',
+          entityId: d.id,
+          entityName: d.text.slice(0, 30),
+          refId: d.respondsToIntent,
+          message: 'No dialogue act with responds-to intent',
+        })
+      }
+    }
   }
   const ids = new Set<string>()
   const all = [
     ...project.traits,
     ...project.characters,
-    ...project.actions,
+    ...project.dialogueActs,
   ] as { id: string }[]
   for (const e of all) {
     if (ids.has(e.id))

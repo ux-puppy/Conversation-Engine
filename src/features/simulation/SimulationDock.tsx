@@ -61,8 +61,7 @@ export function SimulationDock() {
     setDockComposingNew(true)
     setDockCollapsed(false)
     conv.setExpandedTurn(null)
-    conv.setTopicPick(null)
-    conv.setWhyActionId(null)
+    conv.setDebugForceActId(null)
   }
 
   function expandDock() {
@@ -71,7 +70,7 @@ export function SimulationDock() {
 
   return (
     <aside
-      className="relative flex shrink-0 flex-col border-l border-border bg-editor-shell"
+      className="relative flex min-h-0 shrink-0 flex-col border-l border-border bg-editor-shell"
       style={{ width: panelWidth }}
       aria-label="Simulation chat dock"
     >

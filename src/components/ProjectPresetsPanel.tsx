@@ -3,7 +3,7 @@ import { useSimulationUiStore } from '../store/simulationUiStore'
 import { Button } from './ui/Button'
 import { cn } from '../lib/utils'
 
-type PresetId = 'master' | 'master_lite' | 'starter'
+type PresetId = 'library_v3' | 'starter'
 
 const PRESETS: {
   id: PresetId
@@ -12,23 +12,16 @@ const PRESETS: {
   variant?: 'ghost' | 'secondary' | 'danger'
 }[] = [
   {
-    id: 'master',
-    label: 'Master Library',
+    id: 'library_v3',
+    label: 'Library for V3',
     confirm:
-      'Load Social Simulation Master Library? This replaces definitions, dialogue, interactions, and characters.',
-    variant: 'ghost',
-  },
-  {
-    id: 'master_lite',
-    label: 'Master Library (Lite)',
-    confirm:
-      'Load Master Library (Lite)? ~20% of catalog content for easier tuning.',
-    variant: 'ghost',
+      'Load Library for V3? This replaces definitions, dialogue acts, dialogue lines, and characters with the full arts-center sandbox.',
+    variant: 'secondary',
   },
   {
     id: 'starter',
     label: 'Starter project',
-    confirm: 'Reset entire project to starter content?',
+    confirm: 'Reset entire project to the smaller starter demo?',
     variant: 'danger',
   },
 ]
@@ -38,16 +31,14 @@ function resetSimulationUi() {
   ui.setDockComposingNew(false)
   ui.setOpenSessionId(null)
   ui.setExpandedTurn(null)
-  ui.setTopicPick(null)
-  ui.setWhyActionId(null)
+  ui.setDebugForceActId(null)
 }
 
 function loadPreset(id: PresetId) {
   const preset = PRESETS.find((p) => p.id === id)
   if (!preset || !window.confirm(preset.confirm)) return
   const store = useProjectStore.getState()
-  if (id === 'master') store.resetToMasterLibrary()
-  else if (id === 'master_lite') store.resetToMasterLite()
+  if (id === 'library_v3') store.resetToLibraryV3()
   else store.resetToStarter()
   resetSimulationUi()
 }
@@ -55,7 +46,7 @@ function loadPreset(id: PresetId) {
 export function ProjectPresetsPanel({
   variant = 'page',
 }: {
-  variant?: 'sidebar' | 'page'
+  variant?: 'sidebar' | 'page' | 'embedded'
 }) {
   const project = useProjectStore((s) => s.project)
   const currentOrigin = project?.origin
@@ -69,8 +60,8 @@ export function ProjectPresetsPanel({
         <ul className="space-y-0.5">
           {PRESETS.map((preset) => {
             const active =
-              (preset.id === 'master' && currentOrigin === 'master') ||
-              (preset.id === 'master_lite' && currentOrigin === 'master_lite') ||
+              (preset.id === 'library_v3' &&
+                currentOrigin === 'library_v3') ||
               (preset.id === 'starter' && currentOrigin === 'starter')
             return (
               <li key={preset.id}>
@@ -101,34 +92,83 @@ export function ProjectPresetsPanel({
     )
   }
 
+  if (variant === 'embedded') {
+    return (
+      <div className="space-y-3">
+        <p className="text-xs text-muted-foreground">
+          Replace definitions, dialogue, and characters with a built-in library.
+          Your project id is kept; content is overwritten.
+        </p>
+        <PresetButtons currentOrigin={currentOrigin} layout="list" />
+      </div>
+    )
+  }
+
   return (
     <section className="space-y-2 border-t border-border pt-4">
       <h3 className="text-sm font-medium">Project presets</h3>
       <p className="text-xs text-muted-foreground">
-        Replace all project content with a built-in catalog. Your project name
-        is kept; everything else is overwritten.
+        Replace all project content with a built-in library. Your project id is
+        kept; definitions and dialogue are overwritten.
       </p>
-      <div className="flex flex-wrap gap-2">
-        {PRESETS.map((preset) => (
-          <Button
-            key={preset.id}
-            variant={
-              preset.id === 'starter'
-                ? 'danger'
-                : preset.id === 'master'
-                  ? 'secondary'
-                  : 'secondary'
-            }
-            onClick={() => loadPreset(preset.id)}
-          >
-            {preset.id === 'master'
-              ? 'Load Master Library'
-              : preset.id === 'master_lite'
-                ? 'Load Master Library (Lite)'
-                : 'Reset to starter project'}
-          </Button>
-        ))}
-      </div>
+      <PresetButtons currentOrigin={currentOrigin} layout="row" />
     </section>
+  )
+}
+
+function PresetButtons({
+  currentOrigin,
+  layout,
+}: {
+  currentOrigin: string | undefined
+  layout: 'row' | 'list'
+}) {
+  if (layout === 'list') {
+    return (
+      <ul className="space-y-2">
+        {PRESETS.map((preset) => {
+          const active =
+            (preset.id === 'library_v3' && currentOrigin === 'library_v3') ||
+            (preset.id === 'starter' && currentOrigin === 'starter')
+          return (
+            <li
+              key={preset.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-editor-shell px-3 py-2"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-medium">{preset.label}</p>
+                {active ? (
+                  <p className="text-[11px] text-muted-foreground">Currently loaded</p>
+                ) : null}
+              </div>
+              <Button
+                type="button"
+                variant={preset.id === 'starter' ? 'danger' : 'secondary'}
+                size="sm"
+                onClick={() => loadPreset(preset.id)}
+              >
+                Load
+              </Button>
+            </li>
+          )
+        })}
+      </ul>
+    )
+  }
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {PRESETS.map((preset) => (
+        <Button
+          key={preset.id}
+          variant={preset.id === 'starter' ? 'danger' : 'secondary'}
+          onClick={() => loadPreset(preset.id)}
+        >
+          {preset.id === 'library_v3'
+            ? 'Load Library for V3'
+            : 'Reset to starter project'}
+        </Button>
+      ))}
+    </div>
   )
 }

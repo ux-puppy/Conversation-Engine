@@ -1,32 +1,32 @@
 import { describe, expect, it } from 'vitest'
-import { buildCharacters } from '../persistence/masterLibrary/buildCharacters'
-import { createMasterLiteProject } from '../persistence/masterLite/createMasterLiteProject'
+import { createLibraryV3Project } from '../persistence/libraryV3/createLibraryV3Project'
 import { repairLegacyProject } from '../persistence/repairProject'
 import { createStarterProject } from '../persistence/starterProject'
-import { IDENTITY_IDS } from '../persistence/masterLibrary/identityIds'
+import { IDENTITY_IDS } from '../persistence/defaults/identityIds'
+import { V3_IDS } from '../persistence/libraryV3/ids'
 import {
   getCharacterConversationTags,
   romanticIdentityScoreBonus,
 } from './characterIdentity'
 
 describe('character identity tags', () => {
-  it('lite demo cast has library identity and tags', () => {
-    const lite = repairLegacyProject(createMasterLiteProject())
-    expect(lite.ageBrackets.length).toBeGreaterThan(0)
-    expect(lite.genders.length).toBeGreaterThan(0)
-    for (const c of lite.characters) {
+  it('Library for V3 cast has library identity and tags', () => {
+    const lib = repairLegacyProject(createLibraryV3Project())
+    expect(lib.ageBrackets.length).toBeGreaterThan(0)
+    expect(lib.genders.length).toBeGreaterThan(0)
+    for (const c of lib.characters) {
       expect(c.ageBracketId).toBeTruthy()
-      expect(getCharacterConversationTags(c, lite).length).toBeGreaterThanOrEqual(
+      expect(getCharacterConversationTags(c, lib).length).toBeGreaterThanOrEqual(
         1,
       )
     }
   })
 
-  it('master templates use stable identity ids', () => {
-    const built = buildCharacters()
-    const morgan = built.find((c) => c.name === 'Morgan')!
-    expect(morgan.ageBracketId).toBe(IDENTITY_IDS.ageYoungAdult)
-    expect(morgan.sexualPreferenceIds).toContain(IDENTITY_IDS.attractionMen)
+  it('v3 templates use stable identity ids on Morgan', () => {
+    const lib = createLibraryV3Project()
+    const morgan = lib.characters.find((c) => c.id === V3_IDS.charMorgan)!
+    expect(morgan.ageBracketId).toBe(IDENTITY_IDS.ageAdult)
+    expect(morgan.sexualPreferenceIds).toContain(IDENTITY_IDS.attractionWomen)
   })
 
   it('migrates legacy starter numeric age', () => {

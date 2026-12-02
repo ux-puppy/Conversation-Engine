@@ -24,8 +24,7 @@ export function SidebarPlayData() {
     useSimulationUiStore.getState().setDockComposingNew(false)
     useSimulationUiStore.getState().setOpenSessionId(null)
     useSimulationUiStore.getState().setExpandedTurn(null)
-    useSimulationUiStore.getState().setTopicPick(null)
-    useSimulationUiStore.getState().setWhyActionId(null)
+    useSimulationUiStore.getState().setDebugForceActId(null)
   }
 
   function run(

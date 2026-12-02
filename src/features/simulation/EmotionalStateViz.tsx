@@ -288,7 +288,8 @@ function EmotionalTurnTimeline({
       const changes = emotionalChangesFromTurn(turn, project)
       if (changes.length === 0) return null
       const speaker = project.characters.find((c) => c.id === turn.actorId)
-      const action = project.actions.find((a) => a.id === turn.actionId)
+      const actId = turn.dialogueActId ?? turn.actionId
+      const action = project.dialogueActs.find((a) => a.id === actId)
       const active =
         highlightTurnId === turn.id ||
         (!highlightTurnId && index === turns.length - 1)
@@ -353,6 +354,7 @@ export function ConversationEmotionalPanel({
   turns,
   highlightTurnId,
   compact,
+  hideSectionHeader,
 }: {
   project: Project
   player: Character
@@ -360,6 +362,8 @@ export function ConversationEmotionalPanel({
   turns: ConversationTurn[]
   highlightTurnId?: string | null
   compact?: boolean
+  /** Parent already renders a section title (e.g. insights sidebar). */
+  hideSectionHeader?: boolean
 }) {
   const timeline = useMemo(
     () => buildSessionEmotionalTimeline(player, npc, turns),
@@ -384,7 +388,9 @@ export function ConversationEmotionalPanel({
 
   return (
     <div className={cn('space-y-3', compact && 'space-y-2')}>
-      <PanelHeader subtitle={subtitle} compact={compact} />
+      {hideSectionHeader ? null : (
+        <PanelHeader subtitle={subtitle} compact={compact} />
+      )}
       <div
         className={cn(
           'grid gap-3',

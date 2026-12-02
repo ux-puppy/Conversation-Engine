@@ -4,7 +4,6 @@ import { ItemContextMenu } from '../../components/ItemContextMenu'
 import { Button } from '../../components/ui/Button'
 import { Input, Label, TextArea } from '../../components/ui/Input'
 import { SliderControl } from '../../components/ui/slider-control'
-import { SwitchRow } from '../../components/ui/switch-row'
 import { currentImportance } from '../../engine/memory'
 import {
   defaultEmotionalState,
@@ -15,9 +14,18 @@ import { ToggleChipGroup } from '../../components/ui/toggle-chip-group'
 import { identityOptionsForPicker } from '../../schema/characterIdentity'
 import { CharacterGalleryCard } from './CharacterGalleryCard'
 import { newId } from '../../schema/ids'
-import { CharacterSchema, type Character } from '../../schema/entities'
+import {
+  CharacterSchema,
+  type Character,
+  type Project,
+  type Relationship,
+} from '../../schema/entities'
 import { PageLayout, PageScroll } from '../../components/PageLayout'
 import { OverlayScrollArea } from '../../components/ui/overlay-scroll-area'
+import {
+  enabledRelationshipProperties,
+  relationshipPropertyLabel,
+} from '../../lib/relationshipProperties'
 import { useProjectStore } from '../../store/projectStore'
 
 export function CharactersPage() {
@@ -27,17 +35,16 @@ export function CharactersPage() {
   const updateItem = useProjectStore((s) => s.updateItem)
   const removeCharacter = useProjectStore((s) => s.removeCharacter)
   const [query, setQuery] = useState('')
-  const [showArchived, setShowArchived] = useState(false)
   const navigate = useNavigate()
 
   const chars = useMemo(() => {
     if (!project) return []
     return project.characters.filter((c) => {
-      if (!showArchived && c.status === 'archived') return false
+      if (c.status === 'archived') return false
       if (!query) return true
       return c.name.toLowerCase().includes(query.toLowerCase())
     })
-  }, [project, query, showArchived])
+  }, [project, query])
 
   if (!project) return null
 
@@ -66,17 +73,10 @@ export function CharactersPage() {
         <Button onClick={addCharacter}>Add character</Button>
       </div>
       <Input
-        className="mb-3 max-w-sm shrink-0"
+        className="mb-4 w-full shrink-0"
         placeholder="Search characters…"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-      />
-      <SwitchRow
-        className="mb-4 max-w-xs shrink-0"
-        compact
-        label="Show archived"
-        checked={showArchived}
-        onCheckedChange={setShowArchived}
       />
       {chars.length === 0 ? (
         <p className="text-sm text-muted-foreground">
@@ -328,8 +328,9 @@ export function CharacterEditorPage() {
           className="min-h-0 min-w-0 flex-1 rounded-lg border border-border bg-panel"
           viewportClassName="p-4"
         >
+          <div className="w-full min-w-0">
           {section === 'Identity' && (
-            <div className="space-y-3 max-w-md">
+            <div className="space-y-3">
               <div>
                 <Label>Name</Label>
                 <Input
@@ -481,86 +482,248 @@ export function CharacterEditorPage() {
             />
           )}
           {section === 'Emotional State' && (
-            <div className="space-y-3 max-w-md">
+            <div className="space-y-3">
               <p className="text-xs text-muted-foreground">
                 Feeling stats use −100…100 (negative pole ← → positive pole).
-                Overall mood still gates warm greetings in Project Settings.
+                Overall mood feeds eligibility and reaction scoring.
               </p>
-              {enabledFeelingStats(project).map((stat) => (
-                <div key={stat.id}>
-                  <Label>{feelingStatLabel(stat)}</Label>
-                  <Input
-                    type="number"
-                    min={stat.kind === 'vital' ? 0 : -100}
-                    max={100}
-                    value={
-                      (draft.emotionalState as Record<string, number>)[
-                        stat.id
-                      ] ?? 0
-                    }
-                    onChange={(e) =>
-                      patch({
-                        emotionalState: {
-                          ...draft.emotionalState,
-                          [stat.id]: Number(e.target.value),
-                        },
-                      })
-                    }
-                  />
-                </div>
-              ))}
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {enabledFeelingStats(project).map((stat) => {
+                  const min = stat.kind === 'vital' ? 0 : -100
+                  const value =
+                    (draft.emotionalState as Record<string, number>)[stat.id] ??
+                    0
+                  return (
+                    <SliderControl
+                      key={stat.id}
+                      label={feelingStatLabel(stat)}
+                      value={value}
+                      min={min}
+                      max={100}
+                      step={1}
+                      onChange={(val) =>
+                        patch({
+                          emotionalState: {
+                            ...draft.emotionalState,
+                            [stat.id]: val,
+                          },
+                        })
+                      }
+                    />
+                  )
+                })}
+              </div>
             </div>
           )}
           {section === 'Relationships' && (
-            <ul className="text-sm space-y-2">
-              {rels.map((r) => {
-                const otherId =
-                  r.sourceCharacterId === character.id
-                    ? r.targetCharacterId
-                    : r.sourceCharacterId
-                const other = project.characters.find((c) => c.id === otherId)
-                const dir =
-                  r.sourceCharacterId === character.id ? 'toward' : 'from'
-                return (
-                  <li
-                    key={r.id}
-                    className="rounded border border-border p-2"
-                  >
-                    {dir} {other?.name}: affinity {r.affinity}, trust {r.trust},
-                    familiarity {r.familiarity}
-                  </li>
-                )
-              })}
-              {rels.length === 0 && (
-                <p className="text-muted-foreground">No relationship records yet.</p>
-              )}
-            </ul>
+            <CharacterRelationshipsPanel
+              characterId={character.id}
+              project={project}
+              rels={rels}
+            />
           )}
           {section === 'Memories' && (
-            <ul className="text-sm space-y-2">
-              {memories.map((m) => (
-                <li key={m.id} className="border border-border p-2 rounded">
-                  <strong>{m.eventType}</strong>: {m.content}
-                  <span className="block text-xs text-muted-foreground">
-                    importance {currentImportance(m).toFixed(1)} · sentiment {m.sentiment}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <>
+              {memories.length === 0 ? (
+                <EmptyPanel message="No memories right now" />
+              ) : (
+                <ul className="space-y-2 text-sm">
+                  {memories.map((m) => (
+                    <li
+                      key={m.id}
+                      className="rounded border border-border p-2"
+                    >
+                      <strong>{m.eventType}</strong>: {m.content}
+                      <span className="block text-xs text-muted-foreground">
+                        importance {currentImportance(m).toFixed(1)} ·
+                        sentiment {m.sentiment}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
           {section === 'History' && (
-            <ul className="text-sm space-y-1">
-              {sessions.slice(0, 10).map((s) => (
-                <li key={s.id}>
-                  Session {s.startedAt.slice(0, 10)} — {s.status}
-                </li>
-              ))}
-            </ul>
+            <>
+              {sessions.length === 0 ? (
+                <EmptyPanel message="No conversation history yet" />
+              ) : (
+                <ul className="space-y-1 text-sm">
+                  {sessions.slice(0, 10).map((s) => (
+                    <li key={s.id}>
+                      Session {s.startedAt.slice(0, 10)} — {s.status}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
+          </div>
         </OverlayScrollArea>
       </div>
       </PageLayout>
     </ItemContextMenu>
+  )
+}
+
+function EmptyPanel({ message }: { message: string }) {
+  return (
+    <p className="rounded-lg border border-dashed border-border bg-editor-shell/40 px-4 py-10 text-center text-sm text-muted-foreground">
+      {message}
+    </p>
+  )
+}
+
+function ValueBar({
+  label,
+  value,
+  min = 0,
+  max = 100,
+}: {
+  label: string
+  value: number
+  min?: number
+  max?: number
+}) {
+  const span = max - min
+  const pct =
+    span > 0 ? Math.min(100, Math.max(0, ((value - min) / span) * 100)) : 0
+  return (
+    <div>
+      <div className="mb-1 flex items-baseline justify-between gap-2 text-xs">
+        <span className="min-w-0 truncate text-muted-foreground">{label}</span>
+        <span className="shrink-0 tabular-nums font-medium text-foreground">
+          {value}
+        </span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-panel">
+        <div
+          className="h-full rounded-full bg-foreground/30 transition-[width]"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  )
+}
+
+function CharacterRelationshipsPanel({
+  characterId,
+  project,
+  rels,
+}: {
+  characterId: string
+  project: Project
+  rels: Relationship[]
+}) {
+  const properties = enabledRelationshipProperties(project)
+  const character = project.characters.find((c) => c.id === characterId)
+  const youLabel = character?.name ?? 'You'
+
+  const otherIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const r of rels) {
+      ids.add(
+        r.sourceCharacterId === characterId
+          ? r.targetCharacterId
+          : r.sourceCharacterId,
+      )
+    }
+    return [...ids].sort((a, b) => {
+      const na =
+        project.characters.find((c) => c.id === a)?.name ?? a
+      const nb =
+        project.characters.find((c) => c.id === b)?.name ?? b
+      return na.localeCompare(nb)
+    })
+  }, [rels, characterId, project.characters])
+
+  if (otherIds.length === 0) {
+    return <EmptyPanel message="No relationship records yet" />
+  }
+
+  function findDirected(sourceId: string, targetId: string) {
+    return project.relationships.find(
+      (r) =>
+        r.sourceCharacterId === sourceId &&
+        r.targetCharacterId === targetId,
+    )
+  }
+
+  return (
+    <div className="w-full min-w-0 space-y-4">
+      {otherIds.map((otherId) => {
+        const other = project.characters.find((c) => c.id === otherId)
+        const toward = findDirected(characterId, otherId)
+        const from = findDirected(otherId, characterId)
+        const otherName = other?.name ?? 'Unknown'
+
+        return (
+          <article
+            key={otherId}
+            className="overflow-hidden rounded-lg border border-border bg-editor-shell/40"
+          >
+            <header className="border-b border-border bg-panel px-3 py-2">
+              <h3 className="text-sm font-semibold text-foreground">
+                {otherName}
+              </h3>
+            </header>
+            <div className="grid gap-0 sm:grid-cols-2 sm:divide-x sm:divide-border">
+              <RelationshipDirectionColumn
+                title={`${youLabel} → ${otherName}`}
+                subtitle="Your view of them"
+                rel={toward}
+                properties={properties}
+              />
+              <RelationshipDirectionColumn
+                title={`${otherName} → ${youLabel}`}
+                subtitle="Their view of you"
+                rel={from}
+                properties={properties}
+              />
+            </div>
+          </article>
+        )
+      })}
+    </div>
+  )
+}
+
+function RelationshipDirectionColumn({
+  title,
+  subtitle,
+  rel,
+  properties,
+}: {
+  title: string
+  subtitle: string
+  rel: Relationship | undefined
+  properties: ReturnType<typeof enabledRelationshipProperties>
+}) {
+  const row = rel as Record<string, number> | undefined
+
+  return (
+    <div className="min-w-0 p-3">
+      <div className="mb-3">
+        <p className="text-xs font-medium text-foreground">{title}</p>
+        <p className="text-[11px] text-muted-foreground">{subtitle}</p>
+      </div>
+      {!rel ? (
+        <p className="text-xs text-muted-foreground">No directed record</p>
+      ) : (
+        <div className="space-y-2.5">
+          {properties.map((prop) => (
+            <ValueBar
+              key={prop.id}
+              label={relationshipPropertyLabel(prop)}
+              value={row?.[prop.id] ?? prop.defaultValue}
+              min={prop.kind === 'bipolar' ? -100 : 0}
+              max={100}
+            />
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -580,9 +743,9 @@ function AssignmentList({
   onChange: (id: string, value: number) => void
 }) {
   return (
-    <div>
+    <div className="w-full min-w-0">
       <h3 className="mb-2 text-sm font-medium">{title}</h3>
-      <div className="space-y-2">
+      <div className="grid w-full gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {defs.filter((d) => d.enabled !== false).map((d) => {
           const v = values.find((x) => x.id === d.id)?.value ?? 0
           return (

@@ -19,8 +19,10 @@ type SimulationUiState = {
   dockComposingNew: boolean
   dockCollapsed: boolean
   expandedTurn: string | null
+  debugForceActId: string | null
+  autoPlay: boolean
   whyActionId: string | null
-  topicPick: { actionId: string } | null
+  topicPick: { dialogueActId: string } | null
   generatingTurnId: string | null
 
   setOpenSessionId: (id: string | null) => void
@@ -28,8 +30,10 @@ type SimulationUiState = {
   setDockCollapsed: (collapsed: boolean) => void
   toggleDockCollapsed: () => void
   setExpandedTurn: (id: string | null) => void
+  setDebugForceActId: (id: string | null) => void
+  setAutoPlay: (on: boolean) => void
   setWhyActionId: (id: string | null) => void
-  setTopicPick: (pick: { actionId: string } | null) => void
+  setTopicPick: (pick: { dialogueActId: string } | null) => void
   setGeneratingTurnId: (
     id: string | null | ((cur: string | null) => string | null),
   ) => void
@@ -40,6 +44,8 @@ export const useSimulationUiStore = create<SimulationUiState>((set) => ({
   dockComposingNew: false,
   dockCollapsed: readBool(DOCK_COLLAPSED_KEY, true),
   expandedTurn: null,
+  debugForceActId: null,
+  autoPlay: false,
   whyActionId: null,
   topicPick: null,
   generatingTurnId: null,
@@ -73,6 +79,8 @@ export const useSimulationUiStore = create<SimulationUiState>((set) => ({
       return { dockCollapsed: collapsed }
     }),
   setExpandedTurn: (id) => set({ expandedTurn: id }),
+  setDebugForceActId: (id) => set({ debugForceActId: id }),
+  setAutoPlay: (on) => set({ autoPlay: on }),
   setWhyActionId: (id) => set({ whyActionId: id }),
   setTopicPick: (pick) => set({ topicPick: pick }),
   setGeneratingTurnId: (id) =>

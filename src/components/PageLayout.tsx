@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { cn } from '../lib/utils'
 import { OverlayScrollArea } from './ui/overlay-scroll-area'
 
@@ -22,15 +22,18 @@ export function PageScroll({
   children,
   className,
   viewportClassName,
+  viewportRef,
 }: {
   children: ReactNode
   className?: string
   viewportClassName?: string
+  viewportRef?: Ref<HTMLDivElement>
 }) {
   return (
     <OverlayScrollArea
       className={cn('min-h-0 flex-1', className)}
       viewportClassName={viewportClassName}
+      viewportRef={viewportRef}
     >
       {children}
     </OverlayScrollArea>

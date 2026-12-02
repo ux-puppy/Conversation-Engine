@@ -110,8 +110,8 @@ export function buildNpcPrompt(
   const flagNames = relToPlayer.narrativeFlags
     .slice(0, 8)
 
-  const npcAction = project.actions.find((a) => a.id === npcTurn.actionId)
-  const playerAction = project.actions.find((a) => a.id === playerTurn.actionId)
+  const npcAction = project.dialogueActs.find((a) => a.id === npcTurn.dialogueActId)
+  const playerAction = project.dialogueActs.find((a) => a.id === playerTurn.dialogueActId)
 
   const topicLabel = npcAction
     ? resolveTopicLabel(project, session, npcAction)

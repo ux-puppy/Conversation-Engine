@@ -1,19 +1,22 @@
 import type {
-  ActionDefinition,
   ConversationSession,
+  DialogueActDefinition,
   Relationship,
   SessionNarrative,
 } from '../schema/entities'
 
-type NarrativeEffects = NonNullable<ActionDefinition['narrative']>
+type NarrativeEffects = NonNullable<DialogueActDefinition['narrative']>
 
 export function defaultSessionNarrative(): SessionNarrative {
   return {
     flags: [],
+    recentIntentIds: [],
+    openQuestionIds: [],
     repetition: {
-      actionCounts: {},
+      actCounts: {},
+      lineCounts: {},
       topicCounts: {},
-      lastReactionByAction: {},
+      lastReactionByAct: {},
     },
   }
 }
@@ -37,6 +40,8 @@ export function applyNarrativeEffects(
   if (!effects) return { session, relationshipAb }
 
   const sessionNarrative: SessionNarrative = {
+    ...defaultSessionNarrative(),
+    ...session.narrative,
     topicInterestId:
       effects.topicInterestId ?? session.narrative?.topicInterestId,
     flags: mergeFlags(
@@ -44,7 +49,6 @@ export function applyNarrativeEffects(
       effects.addSessionFlags,
       effects.removeSessionFlags,
     ),
-    repetition: session.narrative?.repetition,
   }
 
   return {
@@ -60,10 +64,13 @@ export function applyNarrativeEffects(
   }
 }
 
-export function applyActionNarrative(
+export function applyActNarrative(
   session: ConversationSession,
   relationshipAb: Relationship,
-  action: ActionDefinition,
+  act: DialogueActDefinition,
 ): { session: ConversationSession; relationshipAb: Relationship } {
-  return applyNarrativeEffects(session, relationshipAb, action.narrative)
+  return applyNarrativeEffects(session, relationshipAb, act.narrative)
 }
+
+/** @deprecated */
+export const applyActionNarrative = applyActNarrative

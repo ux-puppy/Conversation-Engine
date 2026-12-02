@@ -5,8 +5,7 @@ import type { Project } from '../schema/entities'
 import { newId } from '../schema/ids'
 import { saveProject } from '../persistence/db'
 import { findDependents } from '../validation/references'
-import { createMasterLibraryProject } from '../persistence/masterLibrary/createMasterLibraryProject'
-import { createMasterLiteProject } from '../persistence/masterLite/createMasterLiteProject'
+import { createLibraryV3Project } from '../persistence/libraryV3/createLibraryV3Project'
 import { createStarterProject } from '../persistence/starterProject'
 
 export type SaveStatus = 'saved' | 'saving' | 'unsaved' | 'error'
@@ -21,8 +20,8 @@ type CollectionKey =
   | 'ageBrackets'
   | 'genders'
   | 'sexualAttractions'
-  | 'actions'
-  | 'dialogueTemplates'
+  | 'dialogueActs'
+  | 'dialogueLines'
   | 'characters'
 
 interface ProjectState {
@@ -35,8 +34,7 @@ interface ProjectState {
   patchProject: (fn: (p: Project) => void) => void
   initFromStarter: () => void
   resetToStarter: () => void
-  resetToMasterLibrary: () => void
-  resetToMasterLite: () => void
+  resetToLibraryV3: () => void
   markUnsaved: () => void
   persist: () => Promise<void>
   addItem: <K extends CollectionKey>(
@@ -116,18 +114,10 @@ export const useProjectStore = create<ProjectState>()(
         schedulePersist(get)
       },
 
-      resetToMasterLibrary: () => {
-        const p = createMasterLibraryProject()
+      resetToLibraryV3: () => {
+        const p = createLibraryV3Project()
         p.id = get().project?.id ?? newId('project')
-        p.origin = 'master'
-        set({ project: p, saveStatus: 'unsaved' })
-        schedulePersist(get)
-      },
-
-      resetToMasterLite: () => {
-        const p = createMasterLiteProject()
-        p.id = get().project?.id ?? newId('project')
-        p.origin = 'master_lite'
+        p.origin = 'library_v3'
         set({ project: p, saveStatus: 'unsaved' })
         schedulePersist(get)
       },
@@ -197,18 +187,18 @@ export const useProjectStore = create<ProjectState>()(
               )
               if (c.ageBracketId === id) c.ageBracketId = replaceId
               if (c.genderId === id) c.genderId = replaceId
-              c.sexualPreferenceIds = (c.sexualPreferenceIds ?? []).map(
-                (pid) => (pid === id ? replaceId : pid),
+              c.sexualPreferenceIds = (c.sexualPreferenceIds ?? []).map((pid) =>
+                pid === id ? replaceId : pid,
               )
             }
-            for (const a of p.actions) {
+            for (const a of p.dialogueActs) {
               if (a.requiredSkillId === id) a.requiredSkillId = replaceId
               if (a.targetPreferenceId === id)
                 a.targetPreferenceId = replaceId
               if (a.categoryId === id) a.categoryId = replaceId
             }
-            for (const d of p.dialogueTemplates) {
-              if (d.actionId === id) d.actionId = replaceId
+            for (const d of p.dialogueLines) {
+              if (d.dialogueActId === id) d.dialogueActId = replaceId
             }
           } else if (strategy === 'remove-assignments') {
             for (const c of p.characters) {
